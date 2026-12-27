@@ -6,7 +6,7 @@ the same button commands. Nothing on the box or in the extension was changed for
 - `App`: pairing, the checks during a shift, alerts, the Transfers and Quickbar screens, the test log.
 - `Shared` and `Card`: the shift card on the Lock Screen (Live Activity).
 - `Alert`: the held-open new transfer alert, where "BC & Group" asks "Sure?" in place.
-- `project.yml`: XcodeGen makes the Xcode project from it. GitHub builds `wlcm.ipa` on every push to `main`; put `[pictures]`
+- `project.yml`: XcodeGen makes the Xcode project from it. GitHub builds `wlcm.ipa` on every push to `main` or `claude/project-thread-dzvb4z`; put `[pictures]`
   in the commit message to also get pictures from a simulated iPhone and iPad, with made-up transfers. macOS minutes count ten times.
 
 The .ipa is only ad-hoc signed: Sideloadly signs it with the free Apple account (7 days). So no push, no app groups, no
