@@ -37,7 +37,7 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table"]
                 if args.contains(where: demo.contains) { w.demo() }
                 if args.contains("-quickbar") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
@@ -97,14 +97,13 @@ struct ShiftPanel: View {
 
     var body: some View {
         Panel {
+            StatusLine()
             if let until = w.shiftEnd {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("On shift until \(until.formatted(date: .omitted, time: .shortened))").font(.headline).foregroundStyle(Color.mint2)
-                        if let at = w.lastCheck { Text("Last check \(at.formatted(date: .omitted, time: .standard))").font(.footnote.monospacedDigit()).foregroundStyle(Color.soft) }
-                    }
+                    Text("On shift until \(clock(until))").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.mint2)
                     Spacer()
-                    Button("End") { stopping = true }.buttonStyle(Key()).frame(width: 80)
+                    Button("End") { stopping = true }.font(.system(size: 14, weight: .bold)).buttonStyle(.plain)
+                        .padding(.horizontal, 16).frame(height: 36).background(Color.edge, in: Capsule())
                 }
                 if Awake.shared.refused { Text("Location is off for wlcm, so iOS stops it when the phone is locked. Set it to “While Using the App” in Settings.").font(.footnote).foregroundStyle(Color.warm) }
             } else {
@@ -224,7 +223,7 @@ struct QuickbarView: View {
         Task {
             error = await w.send(action, id, city, raise: bare ? "" : raiseValue ?? "", note: bare ? "" : note, custom: bare ? "" : custom)
             busy = false
-            if error == nil { if !w.wide { w.open = nil }; dismiss(); try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(Act.name(action)) for \(city)" }
+            if error == nil { if w.wide != true { w.open = nil }; dismiss(); try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(Act.name(action)) for \(city)" }
         }
     }
 

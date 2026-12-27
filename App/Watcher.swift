@@ -30,7 +30,7 @@ struct Need: Identifiable, Equatable {
     @Published private(set) var journal = Journal.load()
     @Published var notice: String?
     @Published var target: String? // the transfer whose Quickbar is open
-    var wide = false // the iPad: list left, transfer right
+    @Published var wide: Bool? // the iPad: list left, transfer right; nil until the screen is measured
     var active = false
     private(set) var demoing = false // made-up transfers: nothing is read or sent
 

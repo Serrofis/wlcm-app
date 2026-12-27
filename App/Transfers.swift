@@ -19,16 +19,16 @@ struct MainView: View {
     }
     private var sheet: Page? {
         if let id = w.target { return .quickbar(id) }
-        if let id = w.open, !w.wide { return .transfer(id) }
+        if let id = w.open, w.wide == false { return .transfer(id) }
         return testing ? .test : nil
     }
-    private func close() { if w.target != nil { w.target = nil } else if w.open != nil, !w.wide { w.open = nil } else { testing = false } }
+    private func close() { if w.target != nil { w.target = nil } else if w.open != nil, w.wide == false { w.open = nil } else { testing = false } }
     private var watching: Int { w.pc.acOff.count + w.pc.reminders.count }
 
     var body: some View {
         GeometryReader { geo in
             TabView(selection: $tab) {
-                Tab("Transfers", systemImage: "list.bullet", value: 0) { frame { TransfersView(wide: geo.size.width >= 900, width: geo.size.width) } }
+                Tab("Transfers", systemImage: "list.bullet", value: 0) { frame { TransfersView(wide: geo.size.width >= 900 && !ProcessInfo.processInfo.arguments.contains("-table"), width: geo.size.width) } }
                 Tab("History", systemImage: "clock.arrow.circlepath", value: 1) { frame { HistoryView(tab: $tab) } }
                 Tab("Watch", systemImage: "eye", value: 2) { frame { WatchView(tab: $tab) } }.badge(watching)
             }
@@ -108,7 +108,6 @@ struct TransfersView: View {
         HStack(spacing: 14) {
             ScrollView {
                 VStack(spacing: 10) {
-                    StatusLine()
                     ShiftPanel()
                     if let text = w.problem { Text(text).foregroundStyle(Color.warm).frame(maxWidth: .infinity, alignment: .leading) }
                     if !w.pcOn { PcPanel() }
@@ -164,7 +163,7 @@ struct TransfersView: View {
 
     private var counts: some View {
         let mine = w.rows.filter(day.has)
-        return Flow(spacing: 6) {
+        let chips = Group {
             count(mine.count, "unassigned", .white)
             count(mine.filter(\.noTag).count, "untagged", .white)
             if day == .today, let v = w.volume {
@@ -174,7 +173,7 @@ struct TransfersView: View {
                 count(v.pending, "pending", Color(hex: 0xFFC94D))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        return ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 6) { chips } }
     }
     private func count(_ n: Int, _ name: String, _ color: Color) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
@@ -267,13 +266,12 @@ struct TransfersView: View {
     }
 }
 
-/// "wlcm  PC · WA · refresh 0:11"
-private struct StatusLine: View {
+/// "PC · WA · refresh 0:11"
+struct StatusLine: View {
     @EnvironmentObject private var w: Watcher
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
             HStack(spacing: 5) {
-                Text("wlcm").font(.system(size: 13, weight: .bold)).padding(.trailing, 4)
                 Text(w.pcOn ? "PC" : "PC not connected").foregroundStyle(w.pcOn ? Color.mint2 : .warm)
                 if w.pcOn, let wa = w.pc.whatsapp { dot; Text(wa ? "WA" : "WhatsApp not connected").foregroundStyle(wa ? Color.mint2 : .warm) }
                 if w.pcOn, let on = w.pc.refreshOn { dot; Text("refresh " + refresh(on, time.date)).foregroundStyle(on ? Color.soft : .warm).monospacedDigit() }
@@ -281,7 +279,6 @@ private struct StatusLine: View {
             }
             .font(.system(size: 12.5)).lineLimit(1)
         }
-        .padding(.horizontal, 12).frame(height: 34).background(Color.panel, in: RoundedRectangle(cornerRadius: 11)).overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.edge))
     }
     private var dot: some View { Text("·").foregroundStyle(Color.soft) }
     private func refresh(_ on: Bool, _ now: Date) -> String {
@@ -303,15 +300,20 @@ struct AutomationBar: View {
     private var waits: Bool { sent.map { Date().timeIntervalSince($0) < 8 } ?? false }
 
     var body: some View {
+        let runs = day == .later || (day == .today && auto?.on != true) || auto == nil
+        let busy = w.pc.run?.day == day.key || w.pc.lock?.day == day.key
         VStack(alignment: .leading, spacing: 6) {
             if let auto {
                 if auto.on { running(auto) } else {
-                    big("Start " + Auto.name(day.key), "play.fill", .mint2) { asking = "start" }.disabled(!auto.here || auto.old || waits).opacity(!auto.here || auto.old || waits ? 0.5 : 1)
+                    HStack(spacing: 8) {
+                        big("Start " + Auto.name(day.key), "play.fill", .mint2) { asking = "start" }.disabled(!auto.here || auto.old || waits).opacity(!auto.here || auto.old || waits ? 0.5 : 1)
+                        if runs, !busy { run.frame(width: 124) }
+                    }
                     let line = !auto.here ? "The PC shows another page. Open Today-Tomorrow there to start it." : auto.old ? "Load the newest wlcm on the PC first: this version does not stop after 30 minutes." : auto.line
                     if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(auto.bad ? Color.warm : .soft) }
                 }
             }
-            if day == .later || (day == .today && auto?.on != true) || auto == nil { run }
+            if runs, busy || auto == nil { run }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .confirmationDialog(title, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { what in
@@ -395,7 +397,7 @@ struct AutomationBar: View {
     }
     private func big(_ text: String, _ icon: String, _ fill: Color, ink: Color = .black, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(text, systemImage: icon).font(.system(size: 15, weight: .heavy)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).padding(.horizontal, 14)
+            Label(text, systemImage: icon).font(.system(size: 14.5, weight: .heavy)).lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(fill, in: RoundedRectangle(cornerRadius: 12)).foregroundStyle(ink).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -410,12 +412,12 @@ struct ActivityPanel: View {
     @EnvironmentObject private var w: Watcher
 
     var body: some View {
-        let lines = w.pc.activity.prefix(all ? 100 : 2)
+        let lines = w.pc.activity.prefix(all ? 100 : 1)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("wlcm activity").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color.mint2)
                 Spacer()
-                if short, w.pc.activity.count > 2 { Button(all ? "Show less" : "Show all") { all.toggle() }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain) }
+                if short, w.pc.activity.count > 1 { Button(all ? "Show less" : "Show all") { all.toggle() }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain) }
             }
             LazyVStack(alignment: .leading, spacing: 5) {
                 if !w.pc.nowLine.isEmpty, w.auto == nil {
@@ -633,8 +635,8 @@ struct TransferPage: View {
             }
             if w.row(id) != nil { Button("Quickbar") { w.target = id }.buttonStyle(Key(fill: .mint2, ink: .black)).padding(12) }
         }
-        .background(Color.panel.clipShape(RoundedRectangle(cornerRadius: 16)))
-        .toolbar { if !w.wide { Button("Close") { w.open = nil } } }
+        .background { if w.wide != true { Color.panel.ignoresSafeArea() } }
+        .toolbar { if w.wide != true { Button("Close") { w.open = nil } } }
         .task { await read(fresh: false) }
     }
 
@@ -659,7 +661,7 @@ struct TransferPage: View {
                 Text("in " + hours(end)).font(.system(size: 14, weight: .semibold, design: .monospaced)).foregroundStyle([Color.white, Color(hex: 0xF05252), Color(hex: 0xFF7070), Color(hex: 0xF5C21F)][safe: row.band] ?? .soft)
                     .padding(.horizontal, 11).frame(height: 30).background(Color.edge, in: Capsule())
             }
-            if w.wide { Button("Close") { w.open = nil }.font(.system(size: 13, weight: .semibold)).buttonStyle(.plain).padding(.horizontal, 11).frame(height: 30).background(Color.ground, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.edge)) }
+            if w.wide == true { Button("Close") { w.open = nil }.font(.system(size: 13, weight: .semibold)).buttonStyle(.plain).padding(.horizontal, 11).frame(height: 30).background(Color.ground, in: RoundedRectangle(cornerRadius: 7)).overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.edge)) }
         }
     }
 
