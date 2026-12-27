@@ -131,6 +131,7 @@ struct Board {
 }
 
 struct OverviewView: View {
+    @Binding var tab: Int
     @EnvironmentObject private var w: Watcher
     @Environment(\.scenePhase) private var phase
     @State private var tomorrow = false
@@ -179,7 +180,7 @@ struct OverviewView: View {
     private func columns(_ count: Int) -> some View {
         HStack(alignment: .top, spacing: 10) {
             ForEach(0..<count, id: \.self) { side in
-                VStack(spacing: 10) { ForEach(shown.indices.filter { $0 % count == side }, id: \.self) { CityCard(city: shown[$0], open: opened == shown[$0].id) { toggle($0) } } }.frame(maxWidth: .infinity)
+                VStack(spacing: 10) { ForEach(shown.indices.filter { $0 % count == side }, id: \.self) { CityCard(city: shown[$0], open: opened == shown[$0].id, toggle: toggle) { id in if w.wide == true { tab = 0 }; w.open = id } } }.frame(maxWidth: .infinity)
             }
         }
     }
@@ -255,6 +256,7 @@ struct CityCard: View {
     let city: Board.City
     let open: Bool
     var toggle: (String) -> Void
+    var show: (String) -> Void
     @EnvironmentObject private var w: Watcher
     @State private var hour: Int?
 
@@ -331,7 +333,7 @@ struct CityCard: View {
         }
         ForEach(city.rides) { ride in
             let here = w.row(ride.id) != nil
-            Button { w.open = ride.id } label: {
+            Button { show(ride.id) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(ride.clock).font(.system(size: 14, weight: .semibold).monospacedDigit()).frame(width: 44, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
@@ -344,7 +346,7 @@ struct CityCard: View {
                 }
                 .padding(.vertical, 5).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(!here)
+            .buttonStyle(.plain).allowsHitTesting(here)
         }
     }
 }

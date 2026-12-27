@@ -50,6 +50,7 @@ struct People {
 struct PeopleView: View {
     let id: String
     @State var companies: Bool
+    var back: () -> Void
     var done: () -> Void
     @EnvironmentObject private var w: Watcher
     @State private var people: People?
@@ -85,6 +86,7 @@ struct PeopleView: View {
         }
         .background(Color.ground)
         .navigationTitle(people?.city.isEmpty == false ? people!.city : w.row(id)?.city ?? "People").navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Back", systemImage: "chevron.left", action: back) } }
         .safeAreaInset(edge: .bottom) { buttons }
         .confirmationDialog(ask.map { "\(name($0)) — \(picked.count)?" } ?? "", isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible) {
             if let ask { Button(name(ask)) { go(ask.add, ask.send) } }

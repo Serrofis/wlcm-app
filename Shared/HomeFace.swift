@@ -66,7 +66,7 @@ struct HomeFace: View {
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
-                    count(e.open, "open"); count(e.untagged, "untagged")
+                    count(e.open, family == .systemSmall ? "open" : "unassigned"); count(e.untagged, "untagged")
                     if family != .systemSmall { if let all = e.all { count(all, "volume") }; if let covered = e.covered { count(covered, "covered") } }
                 }
             }
@@ -77,7 +77,7 @@ struct HomeFace: View {
         HStack(spacing: 6) {
             Text(one.city).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             Spacer(minLength: 4)
-            if let end = one.end, end > e.date { Text(timerInterval: e.date...end, countsDown: true).multilineTextAlignment(.trailing).monospacedDigit().foregroundStyle(Color.warm).frame(width: 46) } else { Text(family == .systemSmall ? "" : one.what).foregroundStyle(Color.amber).lineLimit(1) }
+            if let end = one.end, end > e.date { Text(timerInterval: e.date...end, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing).foregroundStyle(Color.warm).frame(width: 46, alignment: .trailing) } else { Text(family == .systemSmall ? "" : one.what).foregroundStyle(Color.amber).lineLimit(1) }
         }
         .font(.system(size: 13))
     }

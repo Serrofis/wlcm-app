@@ -162,49 +162,53 @@ struct QuickbarView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let row = w.row(id) {
-                        RowView(row: row)
-                        if let reading { Text(reading).font(.footnote).foregroundStyle(Color.soft) } else { choices }
-                        if let error { Text(error).foregroundStyle(Color.warm) }
-                        Picker("", selection: $hub) { Text("CRM").tag(false); Text("Hub").tag(true) }.pickerStyle(.segmented)
-                        if hub { HubSteps(row: row) { problem in if let problem { error = problem } else { left("Hub steps", row.city) } } } else { Group {
-                            HStack { key("bc"); key("bcg") }
-                            HStack { key("final"); key("apply") }
-                            HStack {
-                                key(row.acOff ? "ac" : "acoff")
-                                if !messages.isEmpty {
-                                    Menu("Copy message") {
-                                        Button("Details only, no message") { copy("", row) }
-                                        ForEach(messages, id: \.self) { one in Button(one.count > 60 ? one.prefix(59) + "…" : one) { copy(one, row) } }
-                                    }
-                                    .menuStyle(.button).buttonStyle(Key())
-                                }
-                            }
-                        }
-                        .disabled(busy).opacity(busy ? 0.5 : 1)
-                        HStack {
-                            Button("Suggested") { picking = false }.buttonStyle(Key(fill: Color(hex: 0xB79CFF), ink: .black))
-                            Button("Companies") { picking = true }.buttonStyle(Key(fill: Color(hex: 0xF2C14E), ink: .black))
-                        } }
-                        Text("Cancel is on the transfer’s page.").font(.footnote).foregroundStyle(Color.soft)
-                    } else { Text("This transfer is no longer in the list.").foregroundStyle(Color.soft) }
-                }
-                .padding(14)
-            }
-            .background(Color.ground)
-            .navigationTitle("Quickbar").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Close") { dismiss() } }
-            .navigationDestination(item: $picking) { companies in
-                PeopleView(id: id, companies: companies) { if w.wide != true { w.open = nil }; dismiss() }
-            }
+            // swapped, not pushed: a push from here never came up in the simulator
+            if let companies = picking {
+                PeopleView(id: id, companies: companies, back: { picking = nil }) { if w.wide != true { w.open = nil }; dismiss() }
+            } else { buttons }
         }
         .preferredColorScheme(.dark)
         .confirmationDialog(question, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible, presenting: ask) { action in
             Button("Yes, send") { send(action) }
         } message: { action in Text(([Act.what(action)] + (bare(action) ? [] : picked)).joined(separator: "\n")) }
         .task { await read() }
+    }
+
+    private var buttons: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                if let row = w.row(id) {
+                    RowView(row: row)
+                    if let reading { Text(reading).font(.footnote).foregroundStyle(Color.soft) } else { choices }
+                    if let error { Text(error).foregroundStyle(Color.warm) }
+                    Picker("", selection: $hub) { Text("CRM").tag(false); Text("Hub").tag(true) }.pickerStyle(.segmented)
+                    if hub { HubSteps(row: row) { problem in if let problem { error = problem } else { left("Hub steps", row.city) } } } else { Group {
+                        HStack { key("bc"); key("bcg") }
+                        HStack { key("final"); key("apply") }
+                        HStack {
+                            key(row.acOff ? "ac" : "acoff")
+                            if !messages.isEmpty {
+                                Menu("Copy message") {
+                                    Button("Details only, no message") { copy("", row) }
+                                    ForEach(messages, id: \.self) { one in Button(one.count > 60 ? one.prefix(59) + "…" : one) { copy(one, row) } }
+                                }
+                                .menuStyle(.button).buttonStyle(Key())
+                            }
+                        }
+                    }
+                    .disabled(busy).opacity(busy ? 0.5 : 1)
+                    HStack {
+                        Button("Suggested") { picking = false }.buttonStyle(Key(fill: Color(hex: 0xB79CFF), ink: .black))
+                        Button("Companies") { picking = true }.buttonStyle(Key(fill: Color(hex: 0xF2C14E), ink: .black))
+                    } }
+                    Text("Cancel is on the transfer’s page.").font(.footnote).foregroundStyle(Color.soft)
+                } else { Text("This transfer is no longer in the list.").foregroundStyle(Color.soft) }
+            }
+            .padding(14)
+        }
+        .background(Color.ground)
+        .navigationTitle("Quickbar").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Close") { dismiss() } }
     }
 
     @ViewBuilder private var choices: some View {

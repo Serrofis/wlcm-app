@@ -30,7 +30,7 @@ struct MainView: View {
         GeometryReader { geo in
             TabView(selection: $tab) {
                 Tab("Transfers", systemImage: "list.bullet", value: 0) { frame { TransfersView(wide: geo.size.width >= 900 && !ProcessInfo.processInfo.arguments.contains("-table"), width: geo.size.width) } }
-                Tab("Overview", systemImage: "square.grid.2x2", value: 3) { frame { OverviewView() } }
+                Tab("Overview", systemImage: "square.grid.2x2", value: 3) { frame { OverviewView(tab: $tab) } }
                 Tab("History", systemImage: "clock.arrow.circlepath", value: 1) { frame { HistoryView(tab: $tab) } }
                 Tab("Watch", systemImage: "eye", value: 2) { frame { WatchView(tab: $tab) } }.badge(watching)
             }
