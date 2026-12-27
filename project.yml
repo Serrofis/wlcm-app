@@ -35,7 +35,8 @@ targets:
         NSLocationWhenInUseUsageDescription: Keeps wlcm awake during your shift, so alerts come on time. Your location is not saved or sent.
         NSAlarmKitUsageDescription: Rings for an urgent new transfer, also when the phone is on silent.
         UIBackgroundModes: [location]
-        UILaunchScreen: {}
+        UILaunchScreen:
+          UIColorName: Start
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
