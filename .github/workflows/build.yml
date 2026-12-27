@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
 permissions:
-  contents: read
+  contents: write # to attach the files to the "test-build" release
 jobs:
   app:
     runs-on: macos-26
@@ -39,6 +39,12 @@ jobs:
         with:
           name: wlcm-ipa
           path: out/wlcm.ipa
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view test-build > /dev/null 2>&1 || gh release create test-build --prerelease --target "$GITHUB_SHA" --title "Test build" --notes "The newest wlcm.ipa from the Build workflow. Unsigned: Sideloadly signs it."
+          gh release upload test-build out/wlcm.ipa --clobber
       - name: Pictures
         if: ${{ inputs.pictures || contains(github.event.head_commit.message, '[pictures]') }}
         run: |
@@ -64,3 +70,10 @@ jobs:
         with:
           name: pictures
           path: pictures
+      - name: Attach the pictures to the release
+        if: ${{ inputs.pictures || contains(github.event.head_commit.message, '[pictures]') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd pictures && zip -q ../pictures.zip *.png)
+          gh release upload test-build pictures.zip --clobber
