@@ -18,12 +18,20 @@ struct ShiftAttributes: ActivityAttributes {
         var more = 0             // how many wait after this one
         var checked = Date()
         var until: Date?         // the end of the shift, or of the automation
+        var left = ""            // something the automation left for you: its kind of step
+        var again = false        // and it can be tried again
     }
     var started: Date
 }
 
 enum Act {
+    /// "retry:final" and "did:final": an answer to something the automation left for you
+    static func part(_ action: String) -> (key: String, kind: String)? {
+        let bits = action.split(separator: ":", maxSplits: 1).map(String.init)
+        return bits.count == 2 && ["did", "retry"].contains(bits[0]) ? (bits[0], bits[1]) : nil
+    }
     static func name(_ action: String) -> String {
+        if let part = part(action) { return part.key == "did" ? "I did it" : "Try again" }
         switch action {
         case "bcg": return "BC & Group"
         case "bc": return "BC"
@@ -31,11 +39,13 @@ enum Act {
         case "acoff": return "A/C off"
         case "apply": return "Apply"
         case "stop": return "Stop"
+        case "acon": return "A/C back on"
         case "wake": return "Wake PC"
         default: return action
         }
     }
     static func what(_ action: String) -> String {
+        if part(action)?.key == "retry" { return "The automation does this step again." }
         switch action {
         case "bcg": return "Broadcast and the city WhatsApp group message."
         case "bc": return "Broadcast, no WhatsApp group."
@@ -131,7 +141,7 @@ struct ShiftCard: View {
         case .sent: return "Sent to the PC"
         case .failed: return "Not sent"
         case .quiet: return "On shift"
-        case .auto: return "Today’s automation"
+        case .auto: return "Automation on"
         case .away: return "The PC is not connected"
         }
     }
@@ -162,7 +172,6 @@ struct ShiftCard: View {
     private var title: String {
         switch s.mode {
         case .sure, .sent, .failed: return s.city.isEmpty ? Act.name(s.action) : "\(Act.name(s.action)) for \(s.city)"
-        case .quiet: return "Nothing waits for you"
         case .away: return "No new transfers come in"
         default: return s.city
         }
@@ -170,6 +179,10 @@ struct ShiftCard: View {
 
     @ViewBuilder private var buttons: some View {
         switch s.mode {
+        case .need where !s.left.isEmpty:
+            if s.again { press("Try again", "ask", action: "retry:" + s.left, fill: .mint2, ink: Color(hex: 0x04130D)) }
+            press("I did it", "yes", action: "did:" + s.left)
+            open("Open", s.item)
         case .need:
             press(Act.name(s.action), "ask", fill: Act.color(s.action), ink: Color(hex: 0x06121F))
             open("Quickbar", s.item)
@@ -196,8 +209,8 @@ struct ShiftCard: View {
             .background(fill, in: RoundedRectangle(cornerRadius: 14)).foregroundStyle(ink)
     }
 
-    private func press(_ text: String, _ what: String, fill: Color = Color(hex: 0x2A2A2E), ink: Color = .white) -> some View {
-        Button(intent: CardIntent(what, item: s.item, action: s.action)) { face(text, fill, ink) }.buttonStyle(.plain)
+    private func press(_ text: String, _ what: String, action: String? = nil, fill: Color = Color(hex: 0x2A2A2E), ink: Color = .white) -> some View {
+        Button(intent: CardIntent(what, item: s.item, action: action ?? s.action)) { face(text, fill, ink) }.buttonStyle(.plain)
     }
 
     private func open(_ text: String, _ item: String) -> some View {

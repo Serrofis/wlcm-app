@@ -1,6 +1,7 @@
 // The box: the same addresses the current app uses. Nothing was changed there for this app.
 import Foundation
 import Security
+import SwiftUI
 
 struct RelayError: LocalizedError {
     var text: String
@@ -36,9 +37,14 @@ enum Relay {
 
     /// A button of the CRM on one transfer, as the current app's Quickbar sends it.
     static func send(_ action: String, _ item: String, raise: String = "", note: String = "", custom: String = "") async throws {
+        if let part = Act.part(action) { // an answer to something the automation left for you: did / retry
+            try await call("/api/command", ["type": "set", "item": "ta", "key": part.key, "id": item, "kind": part.kind])
+            return
+        }
         switch action {
         case "stop": try await call("/api/command", ["type": "today", "value": "stop"])
         case "wake": try await call("/api/command", ["type": "wake"])
+        case "acon": try await call("/api/command", ["type": "quick", "item": item, "action": "acon"])
         case "acoff": try await call("/api/command", ["type": "quick", "item": item, "action": "acoff"])
         default: try await call("/api/command", ["type": "bulk", "items": [item], "action": action, "raise": raise, "note": note, "custom": custom])
         }
@@ -89,12 +95,30 @@ func text(_ value: Any?) -> String {
 }
 func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue ?? Double(value as? String ?? "") }
 
+struct Tag: Equatable { var text: String; var type: String }
+
+extension Color {
+    /// "#74b8f4" or "rgb(116, 184, 244)", as the PC sends the driver cost's colour
+    init?(css: String) {
+        if css.hasPrefix("#"), css.count == 7, let hex = UInt32(css.dropFirst(), radix: 16) { self.init(hex: hex); return }
+        let parts = css.split(whereSeparator: { !$0.isNumber && $0 != "." }).compactMap { Double($0) }
+        guard css.hasPrefix("rgb"), parts.count >= 3 else { return nil }
+        self.init(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255)
+    }
+}
+
 struct Row: Identifiable, Equatable {
     var id = "", day = "", city = "", label = "", partner = "", car = "", time = "", price = ""
     var tags: [String] = []
     var noTag = false, acOff = false
     var band = 4
     var pickup: Date?, ac: Date?
+    // the columns of the current app's list
+    var chips: [Tag] = [], raises: [Tag] = []
+    var tc = "", dc = "", dcColor: Color?
+    var side = "", places: [String] = [], placeNames = "" // P, D or P+D; symbols; "airport port"
+    var worked = 0        // 1 you, 2 only wlcm
+    var acBack: Date?     // A/C off: when its time is over
 
     /// at: when the PC read the list; skew: this device's clock minus the box's (both in ms)
     init?(_ d: [String: Any], at: Double, skew: Double) {
@@ -114,6 +138,21 @@ struct Row: Identifiable, Equatable {
         let date: (Any?) -> Date? = { value in number(value).map { Date(timeIntervalSince1970: (at + $0 * 60000 + skew) / 1000) } }
         pickup = date(d["m"])
         ac = acOff ? nil : date(d["a"])
+        chips = pairs.map { Tag(text: $0.0, type: $0.1) }
+        raises = (d["rz"] as? [[Any]] ?? []).map { Tag(text: text($0.first), type: $0.count > 1 ? text($0[1]) : "") }
+        let money = text(d["pr"]).components(separatedBy: "•").map { $0.trimmingCharacters(in: .whitespaces) }
+        tc = money.first ?? ""
+        dc = money.count > 1 ? money[1] : ""
+        dcColor = Color(css: text(d["pk"]))
+        let sides = d["pd"] as? [Any] ?? []
+        if sides.count > 1 { side = ["pu": "P", "do": "D"][text(sides[1])] ?? "P+D" }
+        let marks = d["lo"] as? [[Any]] ?? []
+        placeNames = marks.map { $0.count > 1 ? text($0[1]).lowercased() : "" }.joined(separator: " ")
+        if placeNames.contains("airport") { places.append("airplane") }
+        if marks.contains(where: { text($0.count > 1 ? $0[1] : nil).lowercased().hasPrefix("port") }) { places.append("ferry") }
+        if placeNames.contains("train") { places.append("tram") }
+        worked = Int(number(d["wk"]) ?? 0)
+        acBack = acOff ? (date(d["ae"]) ?? date(d["a"])) : nil
     }
     init() {}
 }

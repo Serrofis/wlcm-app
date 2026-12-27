@@ -37,8 +37,10 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                if args.contains("-demo") || args.contains("-quickbar") { w.demo() }
-                if args.contains("-quickbar") { w.target = "101" }
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch"]
+                if args.contains(where: demo.contains) { w.demo() }
+                if args.contains("-quickbar") { w.target = "106" }
+                if args.contains("-transfer") { w.open = "106" }
             }
         }
         #else
@@ -77,123 +79,9 @@ struct PairView: View {
     }
 }
 
-struct MainView: View {
-    @EnvironmentObject private var w: Watcher
-    @State private var sure: Need?
-    @State private var testing = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    ShiftPanel()
-                    if let text = w.problem { Text(text).foregroundStyle(Color.warm).frame(maxWidth: .infinity, alignment: .leading) }
-                    if !w.pcOn { PcPanel() }
-                    if let auto = w.auto {
-                        Panel {
-                            Text("Today’s automation").font(.subheadline.weight(.semibold)).foregroundStyle(Color.mint2)
-                            Text(auto.now).font(.headline)
-                            Text(auto.next).font(.subheadline).foregroundStyle(Color.soft)
-                        }
-                    }
-                    needBox
-                    list
-                }
-                .padding(14).frame(maxWidth: 760).frame(maxWidth: .infinity)
-            }
-            .background(Color.ground)
-            .navigationTitle("Transfers").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Test") { testing = true } }
-        }
-        .sheet(isPresented: $testing) { TestView() }
-        .onChange(of: w.target) { _, now in if now != nil { testing = false } }
-        .sheet(item: Binding(get: { w.target.map(Item.init) }, set: { w.target = $0?.id })) { QuickbarView(id: $0.id) }
-        .confirmationDialog(question, isPresented: Binding(get: { sure != nil }, set: { if !$0 { sure = nil } }), titleVisibility: .visible, presenting: sure) { need in
-            Button("Yes, send") { Task { w.notice = await w.send(need.action, need.row.id, need.row.city) ?? "Sent to the PC: \(Act.name(need.action)) for \(need.row.city)" } }
-        } message: { Text(Act.what($0.action)) }
-        .alert(w.notice ?? "", isPresented: Binding(get: { w.notice != nil && w.target == nil }, set: { if !$0 { w.notice = nil } })) { Button("OK") {} }
-    }
-
-    struct Item: Identifiable { let id: String }
-
-    private var question: String { sure.map { "\(Act.name($0.action)) for \($0.row.city)?" } ?? "" }
-
-    @ViewBuilder private var needBox: some View {
-        let all = w.needs
-        if !all.isEmpty {
-            Panel {
-                Text(all.count == 1 ? "1 needs you" : "\(all.count) need you").font(.headline).foregroundStyle(Color.mint2)
-                ForEach(all.prefix(4)) { need in
-                    HStack(spacing: 10) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(need.row.city).font(.system(size: 17, weight: .bold)).lineLimit(1)
-                            HStack(spacing: 4) {
-                                Text(need.kind + ",").foregroundStyle(Color.soft)
-                                Text(need.word).foregroundStyle(Color.amber)
-                                if let end = need.deadline { Text(left(end)).foregroundStyle(Color.amber) }
-                            }
-                            .font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        .onTapGesture { w.target = need.row.id }
-                        Button(Act.name(need.action)) { sure = need }.buttonStyle(Key.act(need.action)).frame(width: 128)
-                    }
-                }
-                if all.count > 4 { Text("and \(all.count - 4) more in the list").font(.footnote).foregroundStyle(Color.soft) }
-            }
-        }
-    }
-
-    @ViewBuilder private var list: some View {
-        HStack {
-            Text("Today").font(.headline)
-            Text("\(w.today.count)").foregroundStyle(Color.soft)
-            Spacer()
-        }
-        .padding(.top, 6)
-        if w.today.isEmpty { Text(w.lastCheck == nil ? "Reading the list…" : "Nothing on Today, or the PC shows other days.").foregroundStyle(Color.soft).frame(maxWidth: .infinity, alignment: .leading) }
-        LazyVStack(spacing: 8) {
-            ForEach(w.today) { row in RowView(row: row).onTapGesture { w.target = row.id } }
-        }
-    }
-}
-
 func left(_ end: Date) -> String {
     let minutes = max(0, Int(end.timeIntervalSinceNow / 60))
     return minutes < 60 ? "\(minutes) min" : String(format: "%d:%02d", minutes / 60, minutes % 60)
-}
-
-struct RowView: View {
-    let row: Row
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.pickup.map(left) ?? "").font(.system(size: 17, weight: .bold).monospacedDigit())
-                    .foregroundStyle([Color(hex: 0x71717A), Color(hex: 0xE0483E), Color(hex: 0xFF6B5E), .amber][safe: row.band] ?? .white)
-                Text(row.time).font(.system(size: 13)).foregroundStyle(Color.soft)
-            }
-            .frame(width: 62, alignment: .leading)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text(row.city).font(.system(size: 17, weight: .bold)).lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(row.price).font(.system(size: 14)).foregroundStyle(Color.soft).fixedSize()
-                }
-                Text([row.label, row.partner, row.car].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 14)).foregroundStyle(Color.soft).lineLimit(1)
-                HStack(spacing: 6) {
-                    if row.acOff { chip("A/C off", Color(hex: 0x6FD16F)) } else if let ac = row.ac { chip("A/C \(left(ac))", .amber) }
-                    if row.noTag { chip("no tag", .warm) }
-                    ForEach(Array(row.tags.prefix(3).enumerated()), id: \.offset) { chip($0.element, .soft) }
-                }
-            }
-        }
-        .padding(12).background(Color.panel, in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.edge)).contentShape(Rectangle())
-    }
-    private func chip(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.system(size: 12, weight: .semibold)).lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3)
-            .background(color.opacity(0.14), in: Capsule()).foregroundStyle(color)
-    }
 }
 
 extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
@@ -261,6 +149,7 @@ struct QuickbarView: View {
     @State private var raise = ""
     @State private var note = ""
     @State private var custom = ""
+    @State private var amount = ""
     @State private var reading: String? = "Reading the raises and notes from the PC…"
     @State private var ask: String?
     @State private var error: String?
@@ -300,6 +189,10 @@ struct QuickbarView: View {
         Panel {
             HStack { Text("Raise"); Spacer(); Picker("Raise", selection: $raise) { ForEach(raises, id: \.self) { Text($0[1]).tag($0[0]) } } }
             if let next = costs[raise], let cost, !raise.isEmpty { Text("Driver cost \(cost.formatted())€, then \(next.formatted())€").font(.footnote).foregroundStyle(Color.amber) }
+            if raise == "__amount__" || raise == "__to__" {
+                TextField(raise == "__to__" ? "% of the original driver cost (0 = original)" : "New driver cost €", text: $amount)
+                    .keyboardType(.decimalPad).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10))
+            }
             HStack { Text("Note"); Spacer(); Picker("Note", selection: $note) { ForEach(notes, id: \.self) { Text($0[1]).tag($0[0]) } } }
             if note == "__custom__" { TextField("Custom note…", text: $custom).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10)) }
         }
@@ -309,7 +202,7 @@ struct QuickbarView: View {
 
     private var picked: [String] {
         var out: [String] = []
-        if !raise.isEmpty { out.append("Raise: " + (raises.first { $0[0] == raise }?[1] ?? raise)) }
+        if !raise.isEmpty { out.append(raise == "__amount__" ? "Raise: driver cost to \(amount)€" : raise == "__to__" ? "Raise: set to +\(amount)% of the original driver cost (can lower)" : "Raise: " + (raises.first { $0[0] == raise }?[1] ?? raise)) }
         let words = note == "__custom__" ? custom : note
         if !words.isEmpty { out.append("Note: " + words) }
         return out
@@ -319,6 +212,7 @@ struct QuickbarView: View {
         Button(Act.name(action)) {
             error = nil
             if action != "acoff" && note == "__custom__" && custom.trimmingCharacters(in: .whitespaces).isEmpty { error = "Type the custom note first."; return }
+            if action != "acoff" && raiseValue == nil { error = raise == "__to__" ? "Type the % to set first (0-100)." : "Type the new driver cost first."; return }
             ask = action
         }
         .buttonStyle(action == "apply" ? Key() : Key.act(action))
@@ -328,42 +222,38 @@ struct QuickbarView: View {
         let city = w.row(id)?.city ?? "", bare = action == "acoff"
         busy = true
         Task {
-            error = await w.send(action, id, city, raise: bare ? "" : raise, note: bare ? "" : note, custom: bare ? "" : custom)
+            error = await w.send(action, id, city, raise: bare ? "" : raiseValue ?? "", note: bare ? "" : note, custom: bare ? "" : custom)
             busy = false
-            if error == nil { dismiss(); try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(Act.name(action)) for \(city)" }
+            if error == nil { if !w.wide { w.open = nil }; dismiss(); try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(Act.name(action)) for \(city)" }
         }
     }
 
     /// The raise and note lists come from the PC with the transfer, as in the current app.
     private func read() async {
-        #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("-quickbar") {
-            raises = [["", "No raise"], ["10", "+10%"]]; notes = [["", "No note"]]; raise = "10"; cost = 44; costs = ["10": 48.4]; reading = nil
-            return
-        }
-        #endif
         do {
-            let asked = number(try await Relay.call("/api/command", ["type": "detail", "item": id])["now"]) ?? 0
-            for _ in 0..<25 {
-                try await Task.sleep(for: .seconds(1.2))
-                guard let detail = try await Relay.call("/api/detail")["detail"] as? [String: Any], let card = detail["card"] as? [String: Any],
-                      text(card["id"]) == id, (number(detail["at"]) ?? 0) >= asked else { continue }
-                guard let quick = card["quick"] as? [String: Any] else { reading = "The PC has no Quickbar for this transfer: assigned, cancelled, or it left the list."; return }
-                let pairs: (Any?) -> [[String]] = { ($0 as? [[Any]] ?? []).map { [text($0.first), $0.count > 1 ? text($0[1]) : ""] } }
-                raises = pairs(quick["raise"]).filter { !["__amount__", "__to__"].contains($0[0]) }
-                notes = pairs(quick["notes"])
-                cost = number(quick["dc"])
-                costs = (quick["pv"] as? [String: Any] ?? [:]).compactMapValues(number)
-                raise = raises.first?[0] ?? ""
-                note = notes.first?[0] ?? ""
-                let suggested = text(quick["sr"])
-                if number(quick["srOn"]) == 1, raises.contains(where: { $0[0] == suggested }) { raise = suggested }
-                reading = nil
-                return
-            }
-            reading = "The PC did not answer in 30 s. The buttons work without a raise or note."
-        } catch is CancellationError {} catch { reading = "Could not read the raises: \(error.localizedDescription)" }
+            let card = try await w.read(id)
+            guard let quick = card["quick"] as? [String: Any] else { reading = "The PC has no Quickbar for this transfer: assigned, cancelled, or it left the list."; return }
+            let pairs: (Any?) -> [[String]] = { ($0 as? [[Any]] ?? []).map { [text($0.first), $0.count > 1 ? text($0[1]) : ""] } }
+            raises = pairs(quick["raise"])
+            notes = pairs(quick["notes"])
+            cost = number(quick["dc"])
+            costs = (quick["pv"] as? [String: Any] ?? [:]).compactMapValues(number)
+            raise = raises.first?[0] ?? ""
+            note = notes.first?[0] ?? ""
+            let suggested = text(quick["sr"])
+            if number(quick["srOn"]) == 1, raises.contains(where: { $0[0] == suggested }) { raise = suggested }
+            reading = nil
+        } catch is CancellationError {} catch { reading = "Could not read the raises: \(error.localizedDescription) The buttons work without a raise or note." }
     }
+
+    private var typedAmount: Double? { Double(amount.replacingOccurrences(of: ",", with: ".")) }
+    /// What the PC gets for the raise; nil: something still has to be typed
+    private var raiseValue: String? {
+        if raise == "__amount__" { return typedAmount.flatMap { $0 > 0 ? "eur:" + plain($0) : nil } }
+        if raise == "__to__" { return typedAmount.flatMap { (0...100).contains($0) ? "to:" + plain($0) : nil } }
+        return raise
+    }
+    private func plain(_ value: Double) -> String { value == value.rounded() ? String(Int(value)) : String((value * 100).rounded() / 100) }
 }
 
 struct TestView: View {
@@ -395,7 +285,7 @@ struct TestView: View {
                 Section("What happened") { ForEach(w.journal.lines.suffix(60).reversed()) { line in LabeledContent(line.text, value: line.at.formatted(date: .omitted, time: .shortened)) } }
                 Section {
                     if let end = Alerts.signedUntil { LabeledContent("Load it again before", value: end.formatted(.dateTime.weekday(.wide).day().month().hour().minute())) }
-                    LabeledContent("Version", value: "0.1 (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
+                    LabeledContent("Version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"))")
                     Button("Unpair this device", role: .destructive) { leaving = true }
                 }
             }
@@ -414,7 +304,8 @@ struct CardsPicture: View {
         [.init(mode: .need, item: "1", kind: "New on Today", city: "Rome", word: "A/C", deadline: Date().addingTimeInterval(720), line: "15:30 · Airbnb · Sedan · 60€ · 44€", action: "bcg", more: 2),
          .init(mode: .sure, item: "1", city: "Santa Cruz de Tenerife", line: Act.what("bcg"), action: "bcg"),
          .init(mode: .failed, item: "1", city: "Rome", line: "No connection to the box", action: "bcg"),
-         .init(mode: .auto, city: "Final BC for Rome", line: "Next: A/C off for Paris", action: "stop", until: Date().addingTimeInterval(1500)),
+         .init(mode: .auto, city: "14 unassigned, 5 untagged", line: "164 in all · 153 covered · 3 lost", action: "stop", until: Date().addingTimeInterval(1500)),
+         .init(mode: .need, item: "1", kind: "Needs you: BC & Group", city: "Lisbon", line: "The group message was not sent", left: "bcg", again: true),
          .init(mode: .away, line: "It sleeps, or the CRM is closed.", action: "wake")]
     }
     var body: some View {

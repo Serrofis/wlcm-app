@@ -21,14 +21,19 @@ struct Need: Identifiable, Equatable {
     @Published private(set) var lastCheck: Date?
     @Published private(set) var problem: String?
     @Published private(set) var pcOn = true
-    @Published private(set) var auto: Auto?
+    @Published private(set) var autos: [String: Auto] = [:]  // today, tomorrow: what the PC says
+    @Published private(set) var plan: Plan?
+    @Published private(set) var pc = PcInfo()
+    @Published private(set) var volume: Volume?
+    @Published private(set) var listAt: Date?
+    @Published var open: String?   // the transfer whose page is open
     @Published private(set) var journal = Journal.load()
     @Published var notice: String?
     @Published var target: String? // the transfer whose Quickbar is open
+    var wide = false // the iPad: list left, transfer right
     var active = false
     private(set) var demoing = false // made-up transfers: nothing is read or sent
 
-    struct Auto: Equatable { var until: Date?; var now: String; var next: String }
 
     private let store = UserDefaults.standard
     private var loop: Task<Void, Never>?
@@ -45,6 +50,8 @@ struct Need: Identifiable, Equatable {
     private var flash: (state: CardState, until: Date)?
 
     var onShift: Bool { shiftEnd != nil }
+    /// Today's automation, while it runs
+    var auto: Auto? { autos["today"].flatMap { $0.on ? $0 : nil } }
     var today: [Row] { rows.filter { $0.day == "today" } }
     func row(_ id: String) -> Row? { rows.first { $0.id == id } }
 
@@ -117,7 +124,7 @@ struct Need: Identifiable, Equatable {
                 journal.check(gap: gap)
                 spot(gap ?? 0)
                 store.set(before, forKey: "before")
-                pc()
+                watchPc()
                 Alerts.watchdog(true)
             }
         } catch {
@@ -138,25 +145,19 @@ struct Need: Identifiable, Equatable {
         let here = Date().timeIntervalSince1970 * 1000
         let skew = here - (number(state["now"]) ?? here)
         pcOn = (number(state["now"]) ?? 0) - (number(s["at"]) ?? 0) < 60000
-        let time: (Any?) -> Date? = { value in number(value).flatMap { $0 > 0 ? Date(timeIntervalSince1970: ($0 + skew) / 1000) : nil } }
 
-        if let ta = status["ta"] as? [String: Any], (ta["on"] as? NSNumber)?.boolValue == true {
-            let plan = status["tp"] as? [String: Any] ?? [:]
-            let words: ([String: Any]) -> String = { one in
-                let k = text(one["k"]), names = ["bcg": "BC & Group", "best": "Best drivers", "final": "Final BC", "acoff": "A/C off", "acon": "A/C on"]
-                let city = text(one["city"]), what = names[k] ?? k, plan = text(one["t"])
-                return !city.isEmpty ? "\(what) for \(city)" : plan.isEmpty ? what : plan
-            }
-            let now = plan["now"] as? [String: Any], next = (plan["next"] as? [[String: Any]])?.first, later = (plan["later"] as? [[String: Any]])?.first
-            var after = "Nothing planned after this"
-            if let next { after = "Next: " + words(next) } else if let later, let at = time(later["at"]) {
-                after = "At \(at.formatted(date: .omitted, time: .shortened)): " + words(later)
-            }
-            auto = Auto(until: time(ta["until"]), now: now.map(words) ?? "Waiting for the next step", next: after)
-        } else { auto = nil }
+        // moments the PC wrote are on the PC's clock
+        let pcSkew = number(status["pcNow"]).map { (number(s["at"]) ?? here) + skew - $0 } ?? skew
+        var days: [String: Auto] = [:]
+        for (day, key) in [("today", "ta"), ("tomorrow", "tn")] { days[day] = (status[key] as? [String: Any]).map { Auto($0, skew: pcSkew) } }
+        autos = days
+        plan = (status["tp"] as? [String: Any]).map { Plan($0, skew: pcSkew) }
+        pc = PcInfo(s, status, skew: skew, pcSkew: pcSkew)
 
         let l = list["list"] as? [String: Any] ?? [:], at = number(l["at"]) ?? 0
         rows = (l["rows"] as? [[String: Any]] ?? []).compactMap { Row($0, at: at, skew: skew) }
+        listAt = at > 0 ? Date(timeIntervalSince1970: (at + skew) / 1000) : nil
+        volume = (l["vol"] as? [String: Any]).flatMap(Volume.init)
     }
 
     /// New = on Today now, and never seen before on any day. An empty Today means the PC shows other days: nothing changes.
@@ -183,7 +184,7 @@ struct Need: Identifiable, Equatable {
     }
 
     /// The PC asleep or the CRM closed: told once, again only after it was back for 5 minutes.
-    private func pc() {
+    private func watchPc() {
         if pcOn {
             pcAwaySince = nil
             pcBackSince = pcBackSince ?? Date()
@@ -266,14 +267,14 @@ struct Need: Identifiable, Equatable {
         }
         switch press {
         case "ask":
-            show(.sure, action == "stop" ? "Today’s automation stops. Start it again on the PC or in the current app." : Act.what(action), 45)
+            show(.sure, action == "stop" ? "Today’s automation stops. You can start it again in the app." : Act.what(action), 45)
         case "yes", "wake":
             let what = press == "wake" ? "wake" : action
             if let error = await send(what, item, city) { show(.failed, error, 120) } else {
                 show(.sent, what == "wake" ? "It can take a minute until it is back." : "The PC does it now.", what == "wake" ? 60 : 20)
             }
         case "later":
-            await snooze(item, action: action, alert: true)
+            await snooze(item, action: action, alert: !action.isEmpty)
             flash = nil
         default:
             flash = nil
@@ -285,9 +286,17 @@ struct Need: Identifiable, Equatable {
         if let flash, flash.until > Date() { return flash.state }
         flash = nil
         if !pcOn { return CardState(mode: .away, line: "It sleeps, or the CRM is closed.", action: "wake") }
-        if let auto { return CardState(mode: .auto, city: auto.now, line: auto.next, action: "stop", until: auto.until) }
+        let volume = self.volume.map { "\($0.all) in all · \($0.covered) covered · \($0.lost) lost" } ?? ""
+        let counts = "\(today.count) unassigned, \(today.filter(\.noTag).count) untagged"
+        if let auto { // the automation does the rest: only what it left for you, otherwise the day's counts
+            if let one = auto.needs.first {
+                return CardState(mode: .need, item: one.id, kind: "Needs you: " + one.what, city: one.city, line: one.why, more: auto.needs.count - 1, left: one.kind, again: one.again)
+            }
+            if let hand = plan?.hand { return CardState(mode: .auto, city: "WhatsApp waits for your Send", line: hand, action: "stop", until: auto.until) }
+            return CardState(mode: .auto, city: counts, line: volume, action: "stop", until: auto.until)
+        }
         let all = needs
-        guard let first = all.first else { return CardState(mode: .quiet, line: "\(today.count) on Today", until: shiftEnd) }
+        guard let first = all.first else { return CardState(mode: .quiet, city: today.isEmpty ? "Nothing on Today" : counts, line: volume.isEmpty ? "Nothing needs you now" : volume, until: shiftEnd) }
         let row = first.row
         let line = [row.time, row.partner, row.car, row.price].filter { !$0.isEmpty }.joined(separator: " · ")
         return CardState(mode: .need, item: row.id, kind: first.kind, city: row.city, word: first.word, deadline: first.deadline, line: line, action: first.action, more: all.count - 1)
@@ -332,20 +341,52 @@ struct Need: Identifiable, Equatable {
         rows = []
     }
 
+    // MARK: a transfer's page
+
+    private(set) var cards: [String: (card: [String: Any], at: Date)] = [:]
+
+    /// Reads one transfer through the PC, as the current app does. Kept for a while, so its Quickbar opens at once.
+    func read(_ id: String, fresh: Bool = false) async throws -> [String: Any] {
+        if !fresh, let kept = cards[id], Date().timeIntervalSince(kept.at) < 60 { return kept.card }
+        #if DEBUG
+        if demoing { return Demo.card(id) }
+        #endif
+        let asked = number(try await Relay.call("/api/command", ["type": "detail", "item": id])["now"]) ?? 0
+        for _ in 0..<25 {
+            try await Task.sleep(for: .seconds(1.2))
+            guard let detail = try await Relay.call("/api/detail")["detail"] as? [String: Any], let card = detail["card"] as? [String: Any],
+                  text(card["id"]) == id, (number(detail["at"]) ?? 0) >= asked else { continue }
+            if cards.count > 60 { cards = [:] }
+            cards[id] = (card, Date())
+            return card
+        }
+        throw RelayError(text: "The PC did not answer in 30 s.")
+    }
+
+    // MARK: the days and their automations
+
+    /// The PC shows one page at a time: Today and Tomorrow, or 2-4 days.
+    func page(later: Bool) async {
+        guard !demoing, !pc.page.isEmpty, later != pc.later else { return }
+        do { try await Relay.call("/api/command", ["type": "page", "item": later ? "days_2_4" : "today_tomorrow"]) } catch { notice = "The PC did not change its page: \(error.localizedDescription)" }
+    }
+
+    /// Start or Stop of a day's automation, or of a day run (Start, Lock, Stop).
+    func automation(_ day: String, _ value: String, run: Bool = false) async {
+        guard !demoing else { return }
+        do {
+            try await Relay.call("/api/command", run ? ["type": "dayrun", "day": day, "value": value] : ["type": day, "value": value])
+            journal.add("Sent to the PC: \(value) \(day)")
+        } catch { notice = "Not sent: \(error.localizedDescription)" }
+    }
+
     #if DEBUG
     /// Made-up transfers, for pictures.
     func demo() {
         guard !demoing else { return }
         demoing = true
         paired = true
-        let at = Date().timeIntervalSince1970 * 1000
-        let one: (String, String, String, String, Int, Int?, String, String, [[String]]) -> [String: Any] = { id, city, partner, car, m, a, w, price, tags in
-            ["id": id, "d": "today", "c": city, "l": "#" + id, "p": partner, "v": car, "m": m, "a": a.map { $0 as Any } ?? NSNull(), "w": "27 Dec " + w, "pr": price, "tg": tags, "n": tags.isEmpty ? 1 : 0, "b": m < 180 ? 2 : 4] as [String: Any]
-        }
-        rows = [one("101", "Rome", "Airbnb", "Sedan", 229, 12, "15:30", "60€ • 44€", []),
-                one("102", "Athens", "Booking.com", "Van", 170, 8, "14:31", "75€ • 52€", [["final", "final"]]),
-                one("103", "Lisbon", "Trip", "Sedan", 301, 160, "16:42", "38€ • 29€", []),
-                one("104", "Santa Cruz de Tenerife", "Airbnb", "Minibus", 340, 210, "17:21", "140€ • 96€", [["sent to BC", "bc"], ["+10%", "10"]])].compactMap { Row($0, at: at, skew: 0) }
+        take(Demo.state(automation: ProcessInfo.processInfo.arguments.contains("-auto")), Demo.list())
         lastCheck = Date()
         shiftEnd = Date().addingTimeInterval(6 * 3600)
         fresh = ["101"]

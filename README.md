@@ -3,7 +3,8 @@
 A native app beside the current web app. It reads the same box (`https://wlcm.eserris.com`) with its own pairing and sends
 the same button commands. Nothing on the box or in the extension was changed for it.
 
-- `App`: pairing, the checks during a shift, alerts, the Transfers and Quickbar screens, the test log.
+- `App`: pairing, the checks during a shift, alerts, the test log. `Transfers.swift` has the screens in the current app's layout,
+  `Plan.swift` reads the automations, the activity and the PC's state, `Demo.swift` makes up transfers for the pictures.
 - `Shared` and `Card`: the shift card on the Lock Screen (Live Activity).
 - `Alert`: the held-open new transfer alert, where "BC & Group" asks "Sure?" in place.
 - `project.yml`: XcodeGen makes the Xcode project from it. GitHub builds `wlcm.ipa` on every push to `main` or `claude/project-thread-dzvb4z`; put `[pictures]`
