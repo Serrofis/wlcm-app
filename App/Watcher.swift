@@ -1,6 +1,7 @@
 // Reads the box every few seconds, notices new transfers on Today and keeps the shift card right.
 import ActivityKit
 import SwiftUI
+import WidgetKit
 
 struct Need: Identifiable, Equatable {
     var row: Row
@@ -31,6 +32,10 @@ struct Need: Identifiable, Equatable {
     @Published var notice: String?
     @Published var target: String? // the transfer whose Quickbar is open
     @Published var wide: Bool? // the iPad: list left, transfer right; nil until the screen is measured
+    @Published private(set) var outs: [Out] = []       // WhatsApp messages and contacts that wait for this device
+    @Published var outOpened = Set(UserDefaults.standard.stringArray(forKey: "outOpened") ?? []) { didSet { store.set(Array(outOpened.suffix(100)), forKey: "outOpened") } }
+    @Published var sending = false                     // their page is open
+    @Published private(set) var preparing: Date?       // asked for just now
     var active = false
     private(set) var demoing = false // made-up transfers: nothing is read or sent
 
@@ -43,6 +48,8 @@ struct Need: Identifiable, Equatable {
     private var pressed: [String: Date] = [:]
     private var pcAwaySince: Date?, pcBackSince: Date?
     private var pcTold = false
+    private var outIds: [String]?
+    private var widgetSaid = "", widgetAt = Date.distantPast
     private var refusals = 0
     private var hubTold = ""
     private var before = UserDefaults.standard.object(forKey: "before") as? Date // the check before this one, also after a restart
@@ -116,6 +123,8 @@ struct Need: Identifiable, Equatable {
             async let b = Relay.call("/api/list")
             let (state, list) = try await (a, b)
             take(state, list)
+            await outRead((state["out"] as? [Any] ?? []).map { text($0) })
+            refreshWidgets()
             problem = nil
             refusals = 0
             let gap = before.map { Date().timeIntervalSince($0) }
@@ -433,6 +442,60 @@ struct Need: Identifiable, Equatable {
         }
     }
 
+    // MARK: messages this device sends through WhatsApp
+
+    /// Asks the PC to prepare the messages for the ticked people, or to send their contacts here.
+    func pick(_ id: String, _ people: [String], add: Bool, send: Bool, all: Bool) async -> String? {
+        do {
+            if !demoing { try await Relay.call("/api/command", ["type": "pick", "op": "go", "items": [id], "people": people, "add": add, "send": send, "all": all]) }
+            journal.add("Sent to the PC: \(send ? "messages" : "contacts") for \(people.count) in \(row(id)?.city ?? id)")
+            preparing = Date()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    private func outRead(_ ids: [String]) async {
+        if let at = preparing, Date().timeIntervalSince(at) > 90 { preparing = nil }
+        guard ids != outIds else { return }
+        guard !ids.isEmpty else { outIds = ids; outs = []; return }
+        guard let got = try? await Relay.call("/api/out")["items"] as? [[String: Any]] else { return } // again at the next check
+        let before = outIds
+        outIds = ids
+        outs = got.map { Out($0) }
+        guard let new = outs.first(where: { before?.contains($0.id) == false }) else { return }
+        if preparing != nil, active { preparing = nil; sending = true } else if onShift, !active {
+            Alerts.say("out", outs.count > 1 ? "\(outs.count) WhatsApp messages to send" : new.contacts.isEmpty ? "WhatsApp to send: \(new.to)" : "Contacts to add", "Open wlcm, they go out from this device.")
+        }
+    }
+
+    func outAnswer(_ one: Out, _ sent: Bool) async -> String? {
+        do { if !demoing { try await Relay.call("/api/out", ["id": one.id, "sent": sent]) } } catch {
+            guard error.localizedDescription.contains("no longer waiting") else { return error.localizedDescription }
+        }
+        journal.add("\(sent ? "Sent" : "Not sent") from this device: \(one.contacts.isEmpty ? one.to : "contacts")")
+        outs.removeAll { $0.id == one.id }
+        outOpened.remove(one.id)
+        return nil
+    }
+
+    /// The transfers' picture of a message, as a file that can be shared
+    func picture(_ id: String) async throws -> URL {
+        let data = text(try await Relay.call("/api/outimg?id=" + id)["image"]), parts = data.split(separator: ",", maxSplits: 1)
+        guard parts.count == 2, let bytes = Data(base64Encoded: String(parts[1])) else { throw RelayError(text: "it is no longer there") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("transfers." + (parts[0].contains("jpeg") ? "jpg" : "png"))
+        try bytes.write(to: file)
+        return file
+    }
+
+    /// The widgets read by themselves every 20 minutes. Sooner when something changed, but iOS counts these while the app is closed.
+    private func refreshWidgets() {
+        let now = needs.map(\.id).joined() + "\(today.count)|\(auto != nil)|\(pcOn)"
+        guard now != widgetSaid, Date().timeIntervalSince(widgetAt) > (active ? 60 : 900) else { return }
+        widgetSaid = now
+        widgetAt = Date()
+        WidgetCenter.shared.reloadTimelines(ofKind: "home")
+    }
+
     private var routes: [String: Route] = [:]
     func route(_ from: String, _ to: String, _ city: String) async throws -> Route {
         let key = city + "|" + from + "|" + to
@@ -455,6 +518,7 @@ struct Need: Identifiable, Equatable {
         lastCheck = Date()
         shiftEnd = Date().addingTimeInterval(6 * 3600)
         fresh = ["101"]
+        if ProcessInfo.processInfo.arguments.contains("-out") { outs = Demo.outs.map { Out($0) }; sending = true }
     }
     #endif
 }

@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-        part: [demo auto transfer watch, work quickbar hub, table shift settings cards]
+        part: [overview, people out, demo quickbar] # all: demo auto transfer watch work quickbar hub overview table shift settings cards people out
     steps:
       - uses: actions/checkout@v4
       - name: Make the project

@@ -9,26 +9,28 @@ enum Day: String, CaseIterable {
 
 struct MainView: View {
     @EnvironmentObject private var w: Watcher
-    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : 0
+    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : ProcessInfo.processInfo.arguments.contains("-overview") ? 3 : 0
     @State private var testing = ProcessInfo.processInfo.arguments.contains("-settings")
 
     /// One sheet at a time: the Quickbar goes over the transfer it came from, and back to it
     enum Page: Identifiable {
-        case quickbar(String), transfer(String), test
-        var id: String { switch self { case .quickbar(let id): "q" + id; case .transfer(let id): "t" + id; case .test: "test" } }
+        case quickbar(String), transfer(String), test, outs
+        var id: String { switch self { case .quickbar(let id): "q" + id; case .transfer(let id): "t" + id; case .test: "test"; case .outs: "outs" } }
     }
     private var sheet: Page? {
         if let id = w.target { return .quickbar(id) }
         if let id = w.open, w.wide == false { return .transfer(id) }
+        if w.sending { return .outs }
         return testing ? .test : nil
     }
-    private func close() { if w.target != nil { w.target = nil } else if w.open != nil, w.wide == false { w.open = nil } else { testing = false } }
+    private func close() { if w.target != nil { w.target = nil } else if w.open != nil, w.wide == false { w.open = nil } else if w.sending { w.sending = false } else { testing = false } }
     private var watching: Int { w.pc.acOff.count + w.pc.reminders.count }
 
     var body: some View {
         GeometryReader { geo in
             TabView(selection: $tab) {
                 Tab("Transfers", systemImage: "list.bullet", value: 0) { frame { TransfersView(wide: geo.size.width >= 900 && !ProcessInfo.processInfo.arguments.contains("-table"), width: geo.size.width) } }
+                Tab("Overview", systemImage: "square.grid.2x2", value: 3) { frame { OverviewView() } }
                 Tab("History", systemImage: "clock.arrow.circlepath", value: 1) { frame { HistoryView(tab: $tab) } }
                 Tab("Watch", systemImage: "eye", value: 2) { frame { WatchView(tab: $tab) } }.badge(watching)
             }
@@ -40,6 +42,7 @@ struct MainView: View {
             case .quickbar(let id): QuickbarView(id: id)
             case .transfer(let id): NavigationStack { TransferPage(id: id).navigationBarTitleDisplayMode(.inline) }.preferredColorScheme(.dark)
             case .test: TestView()
+            case .outs: OutView()
             }
         }
         .alert(w.notice ?? "", isPresented: Binding(get: { w.notice != nil && sheet == nil }, set: { if !$0 { w.notice = nil } })) { Button("OK") {} }
@@ -112,6 +115,8 @@ struct TransfersView: View {
                     if let text = w.problem { Text(text).foregroundStyle(Color.warm).frame(maxWidth: .infinity, alignment: .leading) }
                     if !w.pcOn { PcPanel() }
                     if let hub = w.pc.hub, w.hubDone != hub.id { HubWarningBox(one: hub).transition(.move(edge: .top).combined(with: .opacity)) }
+                    OutBar { w.sending = true }
+                    if w.preparing != nil, w.outs.isEmpty { HStack(spacing: 10) { ProgressView(); Text("The PC prepares it. It opens here in a moment.").font(.footnote).foregroundStyle(Color.soft); Spacer() } }
                     days
                     counts
                     needBox

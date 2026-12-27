@@ -7,7 +7,7 @@ enum Demo {
         let now = Date().timeIntervalSince1970 * 1000
         let soon: (Double) -> Double = { now + $0 * 60000 }
         var status: [String: Any] = [
-            "pcNow": now, "v": "1.8.128", "mode": "off", "page": "today_tomorrow", "waOk": true,
+            "pcNow": now, "v": "1.8.137", "mode": "off", "page": "today_tomorrow", "waOk": true,
             "refresh": ["on": true, "next": now + 11000] as [String: Any],
             "watch": ["ac": [["id": "a", "t": "104", "city": "Santa Cruz de Tenerife", "end": soon(42)], ["id": "b", "t": "106", "city": "Vienna", "end": soon(75)]] as [[String: Any]],
                       "rem": [["id": "c", "t": "105", "city": "Paris", "note": "Call the company back", "end": soon(18)]] as [[String: Any]]] as [String: Any],
@@ -66,6 +66,37 @@ enum Demo {
         add("108", "Tokyo", "Expedia", "Sedan", 470, "02:10", "88 • 71", ac: 230, tag: ["final bc", "final"], place: ["x", "Train / station"], worked: 1)
         add("201", "Seville", "Airbnb", "Sedan", 1500, "11:20", "52 • 40", day: "tomorrow")
         return ["ok": true, "list": ["at": Date().timeIntervalSince1970 * 1000, "rows": rows, "vol": ["v": 164, "c": 153, "l": 3, "p": 8]] as [String: Any]]
+    }
+
+    static let people: [String: Any] = [
+        "seq": 1, "city": "Vienna", "kind": "Sedan", "busy": "", "why": "", "whole": true, "groups": [["k": "Sedan", "n": 2, "l": ["#w-1000106-1"]]] as [[String: Any]],
+        "people": [["p": "10000001", "n": "Driver One", "c": "Sedan", "k": ["Sedan"], "w": 0, "t": 41, "m": 0, "h": 0, "s": 1], ["p": "10000002", "n": "Driver Two", "c": "Sedan", "k": ["Sedan"], "w": 0, "t": 33, "m": 0, "h": 1, "s": 0],
+                   ["p": "10000003", "n": "Driver Three", "c": "Sedan, Minivan", "k": ["Sedan", "Minivan"], "w": 0, "t": 28, "m": 0, "h": 0, "s": 1], ["p": "10000004", "n": "Driver Four", "c": "Sedan", "k": ["Sedan"], "w": 0, "t": 12, "m": 0, "h": 0, "s": 0],
+                   ["p": "10000005", "n": "Example Transfers", "c": "Sedan, Minivan, Minibus", "k": ["Sedan", "Minivan", "Minibus"], "w": 1, "s": 1]] as [[String: Any]]
+    ]
+    static let outs: [[String: Any]] = [
+        ["id": "ph0000001", "to": "Driver One", "phone": "10000001", "text": "Hello, are you available for this transfer?\n\nVienna, 27 Dec 18:50, Sedan\nVienna International Airport to Hotel Example\n48.4€", "img": 0],
+        ["id": "ph0000002", "to": "Driver Two", "phone": "10000002", "text": "Hello", "img": 0]
+    ]
+    static var overview: [String: Any] {
+        let now = Date(), ms = now.timeIntervalSince1970 * 1000, format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyy-MM-dd"
+        let day = format.string(from: now), here = Calendar.current.component(.hour, from: now)
+        func ride(_ id: String, _ city: String, _ partner: String, _ hours: Int) -> [String: Any] { ["id": id, "l": "#w-1000\(id)-1", "c": city, "p": partner, "t": String(format: "%02d:15", min(23, here + hours)), "date": day, "due": ms + Double(hours) * 3_600_000 + 540_000] }
+        func hours(_ open: [Int: Int], shut: [Int]) -> [String: Any] {
+            ["live": ms + 1000, "days": [day: ["hours": (0..<24).map { h -> [String: Any] in ["h": h, "drv": 9, "adj": open[h] != nil ? 1 : 4, "as": 2, "un": open[h] ?? 0, "blk": shut.contains(h) ? 1 : 0] }] as [String: Any]] as [String: Any]]
+        }
+        let steps: [String: Any] = ["at": ms, "steps": ["em": ["by": ""], "raise": ["pct": 20, "by": ""] as [String: Any], "group": ["by": ""]] as [String: Any]]
+        return [
+            "at": ["list": ms], "cities": [["id": "1", "name": "Phuket"], ["id": "2", "name": "Athens"], ["id": "3", "name": "Vienna"], ["id": "4", "name": "Rome"]],
+            "rows": [ride("301", "Phuket", "Booking.com", 2), ride("302", "Phuket", "Booking.com", 3), ride("303", "Phuket", "Airbnb", 3), ride("304", "Phuket", "Airbnb", 4), ride("305", "Phuket", "", 5), ride("306", "Phuket", "Booking.com", 6),
+                     ride("102", "Athens", "Booking.com", 2), ride("106", "Vienna", "Airbnb", 5), ride("101", "Rome", "Airbnb", 3)],
+            "tr": ["301": steps, "302": steps, "303": ["at": ms, "steps": ["em": ["by": ""]]] as [String: Any], "304": ["at": ms, "steps": [String: Any]()] as [String: Any], "305": ["at": ms, "steps": [String: Any]()] as [String: Any], "306": steps, "102": steps, "106": steps, "101": steps] as [String: Any],
+            "left": ["399": ["c": "Phuket", "date": day, "day": day, "r": "nad"]], "off": ["1": Double(TimeZone.current.secondsFromGMT()) * 1000, "2": Double(TimeZone.current.secondsFromGMT()) * 1000],
+            "crm": ["1": hours([here + 2: 1, here + 3: 2, here + 4: 1], shut: [3, 4, min(23, here + 6)]), "2": hours([here + 2: 1], shut: [])] as [String: Any],
+            "blocks": [[String: Any]](), "em": [["city": "1", "cm": "Manager", "eff": "Colleague"]],
+            "events": [["city": "1", "name": "City marathon", "from": day, "to": day, "gravity": "High", "type": "Sports", "supply": -30] as [String: Any]]
+        ]
     }
 
     static let route: [String: Any] = ["state": "ready", "a": ["lon": 16.5697, "lat": 48.1103, "how": "place"] as [String: Any], "b": ["lon": 16.3690, "lat": 48.2030, "how": "street"] as [String: Any],

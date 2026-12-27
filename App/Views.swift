@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 extension Color {
@@ -37,9 +38,9 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-work", "-shift", "-hub", "-settings"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
                 if args.contains(where: demo.contains) { w.demo() }
-                if args.contains("-quickbar") || args.contains("-hub") { w.target = "106" }
+                if args.contains("-quickbar") || args.contains("-hub") || args.contains("-people") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
             }
         }
@@ -156,6 +157,7 @@ struct QuickbarView: View {
     @State private var hub = ProcessInfo.processInfo.arguments.contains("-hub")
     @State private var messages: [String] = []
     @State private var details = ""
+    @State private var picking: Bool? = ProcessInfo.processInfo.arguments.contains("-people") ? false : nil // Suggested, or true: Companies
 
     var body: some View {
         NavigationStack {
@@ -180,8 +182,12 @@ struct QuickbarView: View {
                                 }
                             }
                         }
-                        .disabled(busy).opacity(busy ? 0.5 : 1) }
-                        Text("Companies and Suggested stay in the current app for now. Cancel is on the transfer’s page.").font(.footnote).foregroundStyle(Color.soft)
+                        .disabled(busy).opacity(busy ? 0.5 : 1)
+                        HStack {
+                            Button("Suggested") { picking = false }.buttonStyle(Key(fill: Color(hex: 0xB79CFF), ink: .black))
+                            Button("Companies") { picking = true }.buttonStyle(Key(fill: Color(hex: 0xF2C14E), ink: .black))
+                        } }
+                        Text("Cancel is on the transfer’s page.").font(.footnote).foregroundStyle(Color.soft)
                     } else { Text("This transfer is no longer in the list.").foregroundStyle(Color.soft) }
                 }
                 .padding(14)
@@ -189,6 +195,9 @@ struct QuickbarView: View {
             .background(Color.ground)
             .navigationTitle("Quickbar").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }
+            .navigationDestination(item: $picking) { companies in
+                PeopleView(id: id, companies: companies) { if w.wide != true { w.open = nil }; dismiss() }
+            }
         }
         .preferredColorScheme(.dark)
         .confirmationDialog(question, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible, presenting: ask) { action in
@@ -290,6 +299,7 @@ struct TestView: View {
     @State private var ring = Alerts.ring
     @State private var allowed = true
     @State private var leaving = false
+    @State private var copied = false
 
     var body: some View {
         NavigationStack {
@@ -305,6 +315,15 @@ struct TestView: View {
                     Button("Test: a new transfer, in 5 seconds") { Task { await Alerts.ask(); Alerts.test(urgent: false) } }
                     Button("Test: an urgent one, in 5 seconds") { Task { await Alerts.ask(); Alerts.test(urgent: true) } }
                     if !allowed { Text("Notifications are off for wlcm in Settings.").foregroundStyle(Color.warm) }
+                }
+                Section("Widgets") {
+                    Button("Copy the widget key") {
+                        guard let key = Keychain.token else { return }
+                        // only on this device, and gone after 5 minutes
+                        UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier: key]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+                        copied = true
+                    }
+                    Text(copied ? "Copied for 5 minutes. Hold the widget, press Edit Widget, and paste it." : "Add the wlcm widget to your Home Screen first. It needs this key once, to read the numbers by itself.").font(.footnote).foregroundStyle(copied ? Color.mint2 : .soft)
                 }
                 Section("This shift") {
                     ForEach(w.journal.summary, id: \.0) { LabeledContent($0.0, value: $0.1) }
