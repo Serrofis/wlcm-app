@@ -1,0 +1,66 @@
+name: Build
+on:
+  push:
+    branches: [main, claude/project-thread-dzvb4z]
+  workflow_dispatch:
+    inputs:
+      pictures:
+        description: Run it on a simulated iPhone and iPad and keep pictures
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild -project Wlcm.xcodeproj -scheme Wlcm -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CURRENT_PROJECT_VERSION=${{ github.run_number }} CODE_SIGNING_ALLOWED=NO build > build.log 2>&1 \
+            || { grep -E "error:|fatal" build.log | sort -u | head -60; tail -5 build.log; exit 1; }
+          grep -E "warning:" build.log | sort -u | head -20 || true
+      - name: Pack
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/Wlcm.app out/Payload/
+          for x in out/Payload/Wlcm.app/PlugIns/*.appex; do codesign -s - --force "$x"; done
+          codesign -s - --force out/Payload/Wlcm.app
+          (cd out && zip -qry wlcm.ipa Payload)
+          ls -la out out/Payload/Wlcm.app out/Payload/Wlcm.app/PlugIns
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wlcm-ipa
+          path: out/wlcm.ipa
+      - name: Pictures
+        if: ${{ inputs.pictures || contains(github.event.head_commit.message, '[pictures]') }}
+        run: |
+          xcodebuild -project Wlcm.xcodeproj -scheme Wlcm -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep -E "error:" sim.log | sort -u | head -40; exit 1; }
+          APP=sim/Build/Products/Debug-iphonesimulator/Wlcm.app
+          mkdir -p pictures
+          shoot() {
+            ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d,reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('$1')))")
+            xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+            xcrun simctl install "$ID" "$APP"
+            for s in demo cards quickbar pair; do
+              xcrun simctl launch --terminate-running-process "$ID" com.serrofis.wlcm "-$s" > /dev/null; sleep 6
+              xcrun simctl io "$ID" screenshot "pictures/$2-$s.png" > /dev/null
+            done
+            xcrun simctl spawn "$ID" log show --last 3m --predicate 'process == "Wlcm"' --style compact 2>/dev/null | grep -iE "fatal|crash" | head -5 || true
+            xcrun simctl shutdown "$ID"
+          }
+          shoot "iPhone" iphone
+          shoot "iPad" ipad
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.pictures || contains(github.event.head_commit.message, '[pictures]') }}
+        with:
+          name: pictures
+          path: pictures

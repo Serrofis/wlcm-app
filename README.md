@@ -1,0 +1,17 @@
+# wlcm for iPhone and iPad (test version)
+
+A native app beside the current web app. It reads the same box (`https://wlcm.eserris.com`) with its own pairing and sends
+the same button commands. Nothing on the box or in the extension was changed for it.
+
+- `App`: pairing, the checks during a shift, alerts, the Transfers and Quickbar screens, the test log.
+- `Shared` and `Card`: the shift card on the Lock Screen (Live Activity).
+- `Alert`: the held-open new transfer alert, where "BC & Group" asks "Sure?" in place.
+- `project.yml`: XcodeGen makes the Xcode project from it. GitHub builds `wlcm.ipa` on every push to `main`; put `[pictures]`
+  in the commit message to also get pictures from a simulated iPhone and iPad, with made-up transfers. macOS minutes count ten times.
+
+The .ipa is only ad-hoc signed: Sideloadly signs it with the free Apple account (7 days). So no push, no app groups, no
+Time Sensitive or Critical Alerts. The app stays awake in a shift by using the location in the background, and does not read it.
+
+Rules that must stay: BC & Group, BC, Final BC, A/C off and Stop always ask "Sure?" first. Cancel (NAD) is not here.
+One press never sends twice within a minute. A request without an answer never says that it failed.
+No keys, tokens or real transfers in this repository.

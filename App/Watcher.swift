@@ -1,0 +1,354 @@
+// Reads the box every few seconds, notices new transfers on Today and keeps the shift card right.
+import ActivityKit
+import SwiftUI
+
+struct Need: Identifiable, Equatable {
+    var row: Row
+    var kind: String
+    var action: String
+    var word: String
+    var deadline: Date?
+    var id: String { row.id + "|" + action }
+}
+
+@MainActor final class Watcher: ObservableObject {
+    static let shared = Watcher()
+    typealias CardState = ShiftAttributes.ContentState
+
+    @Published var paired = Keychain.token != nil
+    @Published private(set) var rows: [Row] = []
+    @Published private(set) var shiftEnd = UserDefaults.standard.object(forKey: "shiftEnd") as? Date
+    @Published private(set) var lastCheck: Date?
+    @Published private(set) var problem: String?
+    @Published private(set) var pcOn = true
+    @Published private(set) var auto: Auto?
+    @Published private(set) var journal = Journal.load()
+    @Published var notice: String?
+    @Published var target: String? // the transfer whose Quickbar is open
+    var active = false
+    private(set) var demoing = false // made-up transfers: nothing is read or sent
+
+    struct Auto: Equatable { var until: Date?; var now: String; var next: String }
+
+    private let store = UserDefaults.standard
+    private var loop: Task<Void, Never>?
+    private var seen = Set(UserDefaults.standard.stringArray(forKey: "seen") ?? [])
+    private var hold = UserDefaults.standard.dictionary(forKey: "hold") as? [String: Double] ?? [:] // need id: quiet until
+    private var fresh = Set<String>()      // alerted in this shift
+    private var pressed: [String: Date] = [:]
+    private var pcAwaySince: Date?, pcBackSince: Date?
+    private var pcTold = false
+    private var refusals = 0
+    private var before = UserDefaults.standard.object(forKey: "before") as? Date // the check before this one, also after a restart
+    private var card: Activity<ShiftAttributes>?
+    private var shown: (state: CardState, at: Date)?
+    private var flash: (state: CardState, until: Date)?
+
+    var onShift: Bool { shiftEnd != nil }
+    var today: [Row] { rows.filter { $0.day == "today" } }
+    func row(_ id: String) -> Row? { rows.first { $0.id == id } }
+
+    // MARK: the shift
+
+    func startShift(until end: Date) async {
+        shiftEnd = end
+        store.set(end, forKey: "shiftEnd")
+        store.set(false, forKey: "baseline") // what is on Today now is not new
+        fresh = []
+        hold = [:]
+        pcTold = false
+        journal.begin()
+        lastCheck = nil
+        before = nil
+        await Alerts.ask()
+        Alerts.expiry()
+        resume()
+    }
+
+    func endShift() async {
+        shiftEnd = nil
+        store.removeObject(forKey: "shiftEnd")
+        Awake.shared.stop()
+        Alerts.watchdog(false)
+        journal.ended = Date()
+        journal.add("Shift ended")
+        for one in Activity<ShiftAttributes>.activities { await one.end(nil, dismissalPolicy: .immediate) }
+        card = nil
+        shown = nil
+    }
+
+    /// The app came to the front, or iOS started it again.
+    func resume() {
+        guard !demoing else { return }
+        if onShift {
+            Awake.shared.woke = { [weak self] in Task { @MainActor in self?.run() } }
+            Awake.shared.start()
+        }
+        if active { Alerts.expiry() }
+        run()
+    }
+
+    private func run() {
+        guard loop == nil, paired, !demoing else { return }
+        loop = Task {
+            while !Task.isCancelled && paired && (active || onShift) {
+                await tick()
+                try? await Task.sleep(for: .seconds(5))
+            }
+            loop = nil
+        }
+    }
+
+    // MARK: one check
+
+    private func tick() async {
+        if let end = shiftEnd, end <= Date() { await endShift() }
+        do {
+            async let a = Relay.call("/api/state")
+            async let b = Relay.call("/api/list")
+            let (state, list) = try await (a, b)
+            take(state, list)
+            problem = nil
+            refusals = 0
+            let gap = before.map { Date().timeIntervalSince($0) }
+            lastCheck = Date()
+            before = lastCheck
+            if onShift {
+                journal.check(gap: gap)
+                spot(gap ?? 0)
+                store.set(before, forKey: "before")
+                pc()
+                Alerts.watchdog(true)
+            }
+        } catch {
+            if (error as? RelayError)?.unpaired == true { refusals += 1 } else { refusals = 0 }
+            if refusals >= 3 { // this device was pushed out by newer ones, not a hiccup
+                refusals = 0
+                if onShift { Alerts.say("unpaired", "wlcm is no longer paired", "Alerts stopped. Open it and pair it with the PC again.") }
+                await endShift()
+                unpair()
+            }
+            problem = error.localizedDescription
+        }
+        await paint()
+    }
+
+    private func take(_ state: [String: Any], _ list: [String: Any]) {
+        let s = state["state"] as? [String: Any] ?? [:], status = s["status"] as? [String: Any] ?? [:]
+        let here = Date().timeIntervalSince1970 * 1000
+        let skew = here - (number(state["now"]) ?? here)
+        pcOn = (number(state["now"]) ?? 0) - (number(s["at"]) ?? 0) < 60000
+        let time: (Any?) -> Date? = { value in number(value).flatMap { $0 > 0 ? Date(timeIntervalSince1970: ($0 + skew) / 1000) : nil } }
+
+        if let ta = status["ta"] as? [String: Any], (ta["on"] as? NSNumber)?.boolValue == true {
+            let plan = status["tp"] as? [String: Any] ?? [:]
+            let words: ([String: Any]) -> String = { one in
+                let k = text(one["k"]), names = ["bcg": "BC & Group", "best": "Best drivers", "final": "Final BC", "acoff": "A/C off", "acon": "A/C on"]
+                let city = text(one["city"]), what = names[k] ?? k, plan = text(one["t"])
+                return !city.isEmpty ? "\(what) for \(city)" : plan.isEmpty ? what : plan
+            }
+            let now = plan["now"] as? [String: Any], next = (plan["next"] as? [[String: Any]])?.first, later = (plan["later"] as? [[String: Any]])?.first
+            var after = "Nothing planned after this"
+            if let next { after = "Next: " + words(next) } else if let later, let at = time(later["at"]) {
+                after = "At \(at.formatted(date: .omitted, time: .shortened)): " + words(later)
+            }
+            auto = Auto(until: time(ta["until"]), now: now.map(words) ?? "Waiting for the next step", next: after)
+        } else { auto = nil }
+
+        let l = list["list"] as? [String: Any] ?? [:], at = number(l["at"]) ?? 0
+        rows = (l["rows"] as? [[String: Any]] ?? []).compactMap { Row($0, at: at, skew: skew) }
+    }
+
+    /// New = on Today now, and never seen before on any day. An empty Today means the PC shows other days: nothing changes.
+    private func spot(_ gap: Double) {
+        let now = today
+        guard !now.isEmpty else { return }
+        let new = now.filter { !seen.contains($0.id) }
+        let first = !store.bool(forKey: "baseline")
+        seen.formUnion(rows.map(\.id))
+        if seen.count > 3000 { seen = Set(rows.map(\.id)) }
+        if !new.isEmpty || first { store.set(Array(seen), forKey: "seen"); store.set(true, forKey: "baseline") }
+        for id in fresh where !now.contains(where: { $0.id == id }) { Alerts.drop(id); fresh.remove(id) }
+        // somebody took care of it: no reminder any more
+        for row in now {
+            for (key, done) in [(row.id + "|bcg", !row.noTag), (row.id + "|acoff", row.acOff)] where done && hold[key] != nil { hold[key] = nil; Alerts.drop(row.id) }
+        }
+        guard !first, !new.isEmpty else { return }
+        fresh.formUnion(new.map(\.id))
+        Alerts.new(new, silent: auto != nil)
+        for row in new {
+            journal.delays.append(gap)
+            journal.add("New: \(row.city) \(row.time), up to \(Journal.span(gap)) late")
+        }
+    }
+
+    /// The PC asleep or the CRM closed: told once, again only after it was back for 5 minutes.
+    private func pc() {
+        if pcOn {
+            pcAwaySince = nil
+            pcBackSince = pcBackSince ?? Date()
+            if pcTold, let back = pcBackSince, Date().timeIntervalSince(back) > 300 { pcTold = false }
+        } else {
+            pcBackSince = nil
+            pcAwaySince = pcAwaySince ?? Date()
+            guard !pcTold, let away = pcAwaySince, Date().timeIntervalSince(away) > 60 else { return }
+            pcTold = true
+            journal.add("The PC was not connected")
+            Alerts.say("pc", "The PC is not connected", "It sleeps, or the CRM is closed. No new transfers come in.", category: "PC")
+        }
+    }
+
+    // MARK: what needs you
+
+    var needs: [Need] {
+        let now = Date()
+        var out: [Need] = []
+        for row in today where (row.pickup ?? .distantFuture) > now {
+            if let ac = row.ac, ac > now, ac.timeIntervalSince(now) <= 600 {
+                out.append(Need(row: row, kind: "Cancels by itself soon", action: "acoff", word: "A/C", deadline: ac))
+            } else if row.noTag {
+                let ac = row.ac.flatMap { $0 > now && $0 < (row.pickup ?? .distantFuture) ? $0 : nil }
+                out.append(Need(row: row, kind: fresh.contains(row.id) ? "New on Today" : "No tag yet", action: "bcg", word: ac != nil ? "A/C" : "Pickup", deadline: ac ?? row.pickup))
+            }
+        }
+        return out.filter { (hold[$0.id] ?? 0) < now.timeIntervalSince1970 }
+            .sorted { ($0.deadline ?? .distantFuture, $0.id) < ($1.deadline ?? .distantFuture, $1.id) }
+    }
+
+    func note(_ text: String) { journal.add(text) }
+
+    private func quiet(_ need: String, _ seconds: Double) {
+        let now = Date().timeIntervalSince1970
+        hold = hold.filter { $0.value > now }
+        hold[need] = now + seconds
+        store.set(hold, forKey: "hold")
+        objectWillChange.send()
+    }
+
+    func snooze(_ item: String, action: String = "bcg", alert: Bool) async {
+        if alert, let row = self.row(item) { Alerts.later(Alerts.info(row)) }
+        quiet(item + "|" + action, 600)
+        journal.add("Remind me in 10 minutes: \(row(item)?.city ?? item)")
+        await paint()
+    }
+
+    /// Sends one button to the PC. Returns what went wrong, or nil. The same button twice within a minute goes out once.
+    func send(_ action: String, _ item: String, _ city: String, raise: String = "", note: String = "", custom: String = "") async -> String? {
+        let key = item + "|" + action
+        if let at = pressed[key], Date().timeIntervalSince(at) < 60 { return nil }
+        pressed[key] = Date()
+        do {
+            try await Relay.send(action, item, raise: raise, note: note, custom: custom)
+            journal.add("Sent to the PC: \(Act.name(action)) \(city)")
+            if !item.isEmpty {
+                Alerts.drop(item)
+                quiet(key, 600) // no tag after 10 minutes: it needs you again
+                if ["bc", "final", "apply"].contains(action) { quiet(item + "|bcg", 600) }
+            }
+            await paint()
+            return nil
+        } catch {
+            pressed[key] = nil
+            journal.add("Not sent: \(Act.name(action)) \(city): \(error.localizedDescription)")
+            return error.localizedDescription
+        }
+    }
+
+    // MARK: the shift card
+
+    /// A button of the shift card.
+    func press(_ press: String, _ item: String, _ action: String) async {
+        if lastCheck == nil { await tick() } // iOS started the app only for this button
+        run()
+        let city = row(item)?.city ?? shown?.state.city ?? ""
+        func show(_ mode: CardState.Mode, _ line: String, _ seconds: Double) {
+            flash = (CardState(mode: mode, item: item, city: item.isEmpty ? "" : city, line: line, action: action), Date().addingTimeInterval(seconds))
+        }
+        switch press {
+        case "ask":
+            show(.sure, action == "stop" ? "Today’s automation stops. Start it again on the PC or in the current app." : Act.what(action), 45)
+        case "yes", "wake":
+            let what = press == "wake" ? "wake" : action
+            if let error = await send(what, item, city) { show(.failed, error, 120) } else {
+                show(.sent, what == "wake" ? "It can take a minute until it is back." : "The PC does it now.", what == "wake" ? 60 : 20)
+            }
+        case "later":
+            await snooze(item, action: action, alert: true)
+            flash = nil
+        default:
+            flash = nil
+        }
+        await paint()
+    }
+
+    private func wanted() -> CardState {
+        if let flash, flash.until > Date() { return flash.state }
+        flash = nil
+        if !pcOn { return CardState(mode: .away, line: "It sleeps, or the CRM is closed.", action: "wake") }
+        if let auto { return CardState(mode: .auto, city: auto.now, line: auto.next, action: "stop", until: auto.until) }
+        let all = needs
+        guard let first = all.first else { return CardState(mode: .quiet, line: "\(today.count) on Today", until: shiftEnd) }
+        let row = first.row
+        let line = [row.time, row.partner, row.car, row.price].filter { !$0.isEmpty }.joined(separator: " · ")
+        return CardState(mode: .need, item: row.id, kind: first.kind, city: row.city, word: first.word, deadline: first.deadline, line: line, action: first.action, more: all.count - 1)
+    }
+
+    private func paint() async {
+        guard onShift, lastCheck != nil || flash != nil else { return }
+        // iOS ends a card after 8 hours, and lets a new one start only while the app is open
+        if active, let old = card, Date().timeIntervalSince(old.attributes.started) > 2 * 3600 { await old.end(nil, dismissalPolicy: .immediate); card = nil; shown = nil }
+        if card == nil { card = Activity<ShiftAttributes>.activities.first { $0.activityState == .active || $0.activityState == .stale } }
+        if let state = card?.activityState, state == .ended || state == .dismissed { card = nil; shown = nil }
+        var state = wanted()
+        state.checked = shown?.state.checked ?? Date()
+        if let shown, shown.state == state, Date().timeIntervalSince(shown.at) < 45, card != nil { return }
+        state.checked = lastCheck ?? Date()
+        let content = ActivityContent(state: state, staleDate: state.checked.addingTimeInterval(150))
+        if let card { await card.update(content) } else {
+            guard active, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            do { card = try Activity.request(attributes: ShiftAttributes(started: Date()), content: content) } catch { journal.add("The shift card did not start: \(error.localizedDescription)") }
+        }
+        shown = (state, Date())
+    }
+
+    // MARK: pairing
+
+    func pair(_ code: String) async -> String? {
+        do {
+            let out = try await Relay.call("/api/pair", ["code": code])
+            guard let token = out["token"] as? String else { return "The box sent no key" }
+            Keychain.token = token
+            guard Keychain.token == token else { return "The key could not be saved on this device" }
+            paired = true
+            problem = nil
+            run()
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
+    func unpair() {
+        Keychain.token = nil
+        paired = false
+        rows = []
+    }
+
+    #if DEBUG
+    /// Made-up transfers, for pictures.
+    func demo() {
+        guard !demoing else { return }
+        demoing = true
+        paired = true
+        let at = Date().timeIntervalSince1970 * 1000
+        let one: (String, String, String, String, Int, Int?, String, String, [[String]]) -> [String: Any] = { id, city, partner, car, m, a, w, price, tags in
+            ["id": id, "d": "today", "c": city, "l": "#" + id, "p": partner, "v": car, "m": m, "a": a.map { $0 as Any } ?? NSNull(), "w": "27 Dec " + w, "pr": price, "tg": tags, "n": tags.isEmpty ? 1 : 0, "b": m < 180 ? 2 : 4] as [String: Any]
+        }
+        rows = [one("101", "Rome", "Airbnb", "Sedan", 229, 12, "15:30", "60€ • 44€", []),
+                one("102", "Athens", "Booking.com", "Van", 170, 8, "14:31", "75€ • 52€", [["final", "final"]]),
+                one("103", "Lisbon", "Trip", "Sedan", 301, 160, "16:42", "38€ • 29€", []),
+                one("104", "Santa Cruz de Tenerife", "Airbnb", "Minibus", 340, 210, "17:21", "140€ • 96€", [["sent to BC", "bc"], ["+10%", "10"]])].compactMap { Row($0, at: at, skew: 0) }
+        lastCheck = Date()
+        shiftEnd = Date().addingTimeInterval(6 * 3600)
+        fresh = ["101"]
+    }
+    #endif
+}

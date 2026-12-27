@@ -1,0 +1,7 @@
+*.xcodeproj
+build/
+out/
+*.ipa
+App/Info.plist
+Card/Info.plist
+Alert/Info.plist

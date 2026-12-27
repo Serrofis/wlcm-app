@@ -1,0 +1,87 @@
+# XcodeGen makes Wlcm.xcodeproj from this file, on GitHub's Mac (see .github/workflows/build.yml)
+name: Wlcm
+options:
+  bundleIdPrefix: com.serrofis
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+targets:
+  Wlcm:
+    type: application
+    platform: iOS
+    sources: [App, Shared]
+    dependencies:
+      - target: WlcmCard
+      - target: WlcmAlert
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.serrofis.wlcm
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: wlcm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSSupportsLiveActivities: true
+        NSLocationWhenInUseUsageDescription: Keeps wlcm awake during your shift, so alerts come on time. Your location is not saved or sent.
+        NSAlarmKitUsageDescription: Rings for an urgent new transfer, also when the phone is on silent.
+        UIBackgroundModes: [location]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        CFBundleURLTypes:
+          - CFBundleURLName: com.serrofis.wlcm
+            CFBundleURLSchemes: [wlcm-app]
+  WlcmCard:
+    type: app-extension
+    platform: iOS
+    sources: [Card, Shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.serrofis.wlcm.card
+    info:
+      path: Card/Info.plist
+      properties:
+        CFBundleDisplayName: wlcm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  WlcmAlert:
+    type: app-extension
+    platform: iOS
+    sources: [Alert]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.serrofis.wlcm.alert
+    info:
+      path: Alert/Info.plist
+      properties:
+        CFBundleDisplayName: wlcm
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory: [NEW]
+            UNNotificationExtensionInitialContentSizeRatio: 0.3
+            UNNotificationExtensionDefaultContentHidden: true
+schemes:
+  Wlcm:
+    build:
+      targets:
+        Wlcm: all
