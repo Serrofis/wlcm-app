@@ -187,10 +187,10 @@ struct TransfersView: View {
     /// While Today's automation runs: only what it left for you. Otherwise every transfer that waits for a step.
     @ViewBuilder private var needBox: some View {
         if let auto = w.auto {
-            if !w.needs.isEmpty { waiting(w.needs) } // about to cancel by itself although the automation is on
+            if !w.needs.isEmpty { waiting(w.needs, also: auto.needs.count) } // about to cancel by itself although the automation is on
             if !auto.needs.isEmpty {
                 Panel {
-                    Text(auto.needs.count == 1 ? "1 needs you" : "\(auto.needs.count) need you").font(.headline).foregroundStyle(Color.mint2)
+                    if w.needs.isEmpty { needTitle(auto.needs.count) } // one title for both boxes
                     ForEach(auto.needs, id: \.key) { one in
                         VStack(alignment: .leading, spacing: 8) {
                             VStack(alignment: .leading, spacing: 2) {
@@ -211,9 +211,12 @@ struct TransfersView: View {
             }
         } else if !w.needs.isEmpty { waiting(w.needs) }
     }
-    private func waiting(_ needs: [Need]) -> some View {
+    private func needTitle(_ count: Int) -> some View {
+        Text(count == 1 ? "1 needs you" : "\(count) need you").font(.headline).foregroundStyle(Color.mint2)
+    }
+    private func waiting(_ needs: [Need], also: Int = 0) -> some View {
             Panel {
-                Text(needs.count == 1 ? "1 needs you" : "\(needs.count) need you").font(.headline).foregroundStyle(Color.mint2)
+                needTitle(needs.count + also)
                 ForEach(needs.prefix(3)) { need in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {

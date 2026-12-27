@@ -176,7 +176,7 @@ struct Plan: Equatable {
             case "done": return Dial(ring: now.bad ? "!" : "✓", part: 1, small: now.bad ? "Needs you" : "Done", title: now.what, line: now.bad ? now.step : (wa ?? nextLine), bad: now.bad)
             default:
                 var line = wa ?? now.step
-                if wa == nil, !now.go.isEmpty, let at = now.goAt { line += (now.go == now.step ? "" : ", " + now.go) + " in " + countdown(at, now: time, most: now.seconds) }
+                if wa == nil, !now.go.isEmpty, let at = now.goAt, at > time { line += (now.go == now.step ? "" : ", " + now.go) + " in " + countdown(at, now: time, most: now.seconds) }
                 let count = max(1, now.names.count)
                 return Dial(ring: now.names.count > 1 ? "\(now.index + 1)/\(count)" : "…", part: (Double(now.index) + 0.5) / Double(count), small: "Now", title: now.what, line: line)
             }

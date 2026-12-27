@@ -16,7 +16,7 @@ enum Demo {
         var today: [String: Any] = ["on": automation, "here": true, "set": ["mins": 30], "line": "", "until": soon(21)]
         if automation {
             if ProcessInfo.processInfo.arguments.contains("-work") {
-                status["tp"] = ["now": ["key": "x", "phase": "work", "k": "bcg", "city": "Lisbon", "n": 2, "ids": ["103", "101"], "steps": ["EM", "A/C off", "BC", "Group", "A/C on"], "step": 2, "go": "BC", "goAt": now + 14000, "secs": 20] as [String: Any],
+                status["tp"] = ["now": ["key": "x", "phase": "work", "k": "bcg", "city": "Lisbon", "n": 2, "ids": ["103", "101"], "steps": ["EM", "A/C off", "BC", "Group", "A/C on"], "step": 2, "go": "BC", "goAt": now + 150000, "secs": 160] as [String: Any],
                                 "later": later(soon)] as [String: Any]
             } else { status["tp"] = ["later": later(soon), "stops": [["at": soon(21), "day": "today"]] as [[String: Any]]] as [String: Any] }
             today["needs"] = [["id": "103", "kind": "bcg", "label": "#w-1000103-1", "city": "Lisbon", "what": "BC & Group", "why": "The group message was not sent", "again": true]] as [[String: Any]]

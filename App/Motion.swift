@@ -134,7 +134,7 @@ struct RowTab: View {
                 if job.phase == "done" { Image(systemName: job.bad ? "exclamationmark" : "checkmark").font(.system(size: 8.5, weight: .black)) }
                 Text(job.word(time.date)).contentTransition(.numericText(countsDown: true)).monospacedDigit()
             }
-            .font(.system(size: 10.5, weight: .bold)).lineLimit(1).foregroundStyle(.black)
+            .font(.system(size: 10.5, weight: .bold)).lineLimit(1).fixedSize().foregroundStyle(.black)
             .padding(.horizontal, 10).padding(.top, 2.5).padding(.bottom, 1.5)
             .background(job.bad ? Color.warm : .mint2, in: UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
             .animation(.snappy, value: job.word(time.date))
