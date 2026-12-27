@@ -480,16 +480,16 @@ struct RowView: View {
         if table {
             HStack(spacing: 5) {
                 VStack(alignment: .leading, spacing: 2) { city.lineLimit(1).minimumScaleFactor(0.8); working }.frame(maxWidth: .infinity, alignment: .leading)
-                partner.frame(width: slots[0].width, alignment: .leading)
+                cell(0) { partner }
                 tbo.padding(.vertical, 4).frame(width: slots[1].width).background(tboFill, in: Capsule())
-                ac.frame(width: slots[2].width, alignment: .leading)
-                tags(Array(row.chips.prefix(1))).frame(width: slots[3].width, alignment: .leading)
-                price.frame(width: slots[4].width, alignment: .leading)
-                tags(Array(row.raises.prefix(1))).frame(width: slots[5].width, alignment: .leading)
-                time.frame(width: slots[6].width, alignment: .leading)
-                car.frame(width: slots[7].width, alignment: .leading)
-                side.frame(width: slots[8].width, alignment: .leading)
-                places.frame(width: slots[9].width, alignment: .leading)
+                cell(2) { ac }
+                cell(3) { tags(Array(row.chips.prefix(1))) }
+                cell(4) { price }
+                cell(5) { tags(Array(row.raises.prefix(1))) }
+                cell(6) { time }
+                cell(7) { car }
+                cell(8) { side }
+                cell(9) { places }
             }
         } else {
             HStack(spacing: 5) {
@@ -502,6 +502,11 @@ struct RowView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// One column of the table; it keeps its width when it has nothing to show
+    private func cell(_ n: Int, @ViewBuilder _ content: () -> some View) -> some View {
+        ZStack(alignment: .leading) { Color.clear.frame(height: 1); content() }.frame(width: slots[n].width)
     }
 
     private var city: some View {
