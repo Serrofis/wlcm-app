@@ -419,7 +419,7 @@ struct ActivityPanel: View {
             }
             LazyVStack(alignment: .leading, spacing: 5) {
                 if !w.pc.nowLine.isEmpty, w.auto == nil {
-                    (Text("Now  ").bold().foregroundStyle(w.pc.nowTone == "off" ? Color.soft : w.pc.nowTone == "warn" ? .amber : .mint2) + Text(w.pc.nowLine)).font(.system(size: 12.5))
+                    Text("\(Text("Now  ").bold().foregroundStyle(w.pc.nowTone == "off" ? Color.soft : w.pc.nowTone == "warn" ? .amber : .mint2))\(w.pc.nowLine)").font(.system(size: 12.5))
                 }
                 if lines.isEmpty { Text("No activity yet.").font(.system(size: 12.5)).foregroundStyle(Color.soft) }
                 ForEach(lines) { line in item(line) }
@@ -517,7 +517,7 @@ struct RowView: View {
     }
     private var car: some View { Text(row.car.isEmpty ? " " : row.car).font(.system(size: 12.5)).foregroundStyle(Color.soft).lineLimit(1).minimumScaleFactor(0.8) }
     private var price: some View {
-        (Text(row.tc + (row.dc.isEmpty ? "" : "·")).foregroundStyle(Color(hex: 0xD4D4D8)) + Text(row.dc).bold().foregroundStyle(row.dcColor ?? .white)).font(.system(size: 12.5).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
+        Text("\(Text(row.tc + (row.dc.isEmpty ? "" : "·")).foregroundStyle(Color(hex: 0xD4D4D8)))\(Text(row.dc).bold().foregroundStyle(row.dcColor ?? .white))").font(.system(size: 12.5).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
     }
     private var time: some View { Text(row.time).font(.system(size: 13).monospacedDigit()).lineLimit(1) }
     @ViewBuilder private var side: some View {
