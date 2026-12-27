@@ -76,11 +76,13 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k in sorted(d,reverse=True) if 'iOS' in k for x in d[k] if x['name'].startswith('${{ matrix.device }}')))")
           xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
           xcrun simctl install "$ID" sim/Build/Products/Debug-iphonesimulator/Wlcm.app
-          # the simulator is slow here: a page is there once the picture is no longer the plain start screen (a blank one packs very small)
+          # the simulator is slow here: a page is there once the picture is no longer the plain start screen
+          # (a blank picture is very small, one of the Home Screen very large); the first start takes longest, so it is not photographed
+          xcrun simctl launch "$ID" com.serrofis.wlcm -demo > /dev/null; sleep 60
           for s in ${{ matrix.part }}; do
             xcrun simctl launch --terminate-running-process "$ID" com.serrofis.wlcm "-$s" > /dev/null
             P="pictures/${{ matrix.device }}-$s.png"
-            for i in $(seq 1 12); do sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null 2>&1; [ "$(stat -f%z "$P")" -gt 150000 ] && break; done
+            for i in $(seq 1 24); do sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null 2>&1; Z=$(stat -f%z "$P"); [ "$Z" -gt 150000 ] && [ "$Z" -lt 3000000 ] && break; done
             sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null; echo "$s after $i, $(stat -f%z "$P")"
           done
           xcrun simctl spawn "$ID" log show --last 3m --predicate 'process == "Wlcm"' --style compact 2>/dev/null | grep -iE "fatal|crash" | head -5 || true
