@@ -44,6 +44,7 @@ struct Need: Identifiable, Equatable {
     private var pcAwaySince: Date?, pcBackSince: Date?
     private var pcTold = false
     private var refusals = 0
+    private var hubTold = ""
     private var before = UserDefaults.standard.object(forKey: "before") as? Date // the check before this one, also after a restart
     private var card: Activity<ShiftAttributes>?
     private var shown: (state: CardState, at: Date)?
@@ -153,6 +154,9 @@ struct Need: Identifiable, Equatable {
         autos = days
         plan = (status["tp"] as? [String: Any]).map { Plan($0, skew: pcSkew) }
         pc = PcInfo(s, status, skew: skew, pcSkew: pcSkew)
+        settings = Settings(status)
+        hubKept = ((status["hub"] as? [String: Any])?["steps"] as? [String: Any] ?? [:]).filter { ($0.value as? NSNumber)?.boolValue == true }.map(\.key)
+        if let hub = pc.hub, onShift, !demoing, hubTold != hub.id { hubTold = hub.id; Alerts.say("hub", "The Hub asks before a broadcast", hub.name + ": open wlcm to answer.") }
 
         let l = list["list"] as? [String: Any] ?? [:], at = number(l["at"]) ?? 0
         rows = (l["rows"] as? [[String: Any]] ?? []).compactMap { Row($0, at: at, skew: skew) }
@@ -207,7 +211,7 @@ struct Need: Identifiable, Equatable {
         for row in today where (row.pickup ?? .distantFuture) > now {
             if let ac = row.ac, ac > now, ac.timeIntervalSince(now) <= 600 {
                 out.append(Need(row: row, kind: "Cancels by itself soon", action: "acoff", word: "A/C", deadline: ac))
-            } else if row.noTag {
+            } else if row.noTag, auto == nil { // while it runs, the automation takes these
                 let ac = row.ac.flatMap { $0 > now && $0 < (row.pickup ?? .distantFuture) ? $0 : nil }
                 out.append(Need(row: row, kind: fresh.contains(row.id) ? "New on Today" : "No tag yet", action: "bcg", word: ac != nil ? "A/C" : "Pickup", deadline: ac ?? row.pickup))
             }
@@ -289,6 +293,9 @@ struct Need: Identifiable, Equatable {
         let volume = self.volume.map { "\($0.all) in all · \($0.covered) covered · \($0.lost) lost" } ?? ""
         let counts = "\(today.count) unassigned, \(today.filter(\.noTag).count) untagged"
         if let auto { // the automation does the rest: only what it left for you, otherwise the day's counts
+            if let one = needs.first { // about to cancel although the automation should have turned A/C off
+                return CardState(mode: .need, item: one.row.id, kind: one.kind, city: one.row.city, word: one.word, deadline: one.deadline, line: "The automation did not turn A/C off", action: one.action, more: needs.count - 1 + auto.needs.count)
+            }
             if let one = auto.needs.first {
                 return CardState(mode: .need, item: one.id, kind: "Needs you: " + one.what, city: one.city, line: one.why, more: auto.needs.count - 1, left: one.kind, again: one.again)
             }
@@ -378,6 +385,64 @@ struct Need: Identifiable, Equatable {
             try await Relay.call("/api/command", run ? ["type": "dayrun", "day": day, "value": value] : ["type": day, "value": value])
             journal.add("Sent to the PC: \(value) \(day)")
         } catch { notice = "Not sent: \(error.localizedDescription)" }
+    }
+
+    // MARK: Booking.com, the Hub and the settings
+
+    /// Pressed here, and the PC has not shown it yet
+    @Published private(set) var lateSent: [String: Bool] = [:]
+    @Published private(set) var wished: [String: String] = [:]
+    @Published private(set) var settings = Settings()
+    @Published private(set) var hubDone = "" // the warning answered here
+    private(set) var hubKept: [String] = []  // the steps last ticked in the Hub on the PC
+
+    func late(_ row: Row, _ yes: Bool) async {
+        lateSent[row.id] = yes
+        do {
+            if !demoing { try await Relay.call("/api/command", ["type": "bk", "item": row.id, "value": yes ? "yes" : "no"]) }
+            journal.add("Sent to the PC: \(yes ? "cancel" : "do not cancel") \(row.city) by itself")
+            try? await Task.sleep(for: .seconds(40))
+        } catch { notice = "Not sent: \(error.localizedDescription)" }
+        lateSent[row.id] = nil
+    }
+
+    func hubAnswer(_ id: String, _ value: String) async {
+        do {
+            if !demoing { try await Relay.call("/api/command", ["type": "hubwarn", "item": id, "value": value]) }
+            hubDone = id
+        } catch { notice = "Not sent: \(error.localizedDescription)" }
+    }
+
+    func hubRun(_ row: Row, _ steps: [String], percent: Double, note: String) async -> String? {
+        let key = row.id + "|hub"
+        if let at = pressed[key], Date().timeIntervalSince(at) < 60 { return "Already sent. Wait a minute before you run it again." }
+        pressed[key] = Date()
+        do {
+            if !demoing { try await Relay.call("/api/command", ["type": "hubrun", "items": [row.id], "steps": steps, "pct": percent, "note": note]) }
+            journal.add("Sent to the PC: Hub steps \(row.city)")
+            return nil
+        } catch { pressed[key] = nil; return error.localizedDescription }
+    }
+
+    /// One setting of wlcm on the PC. The switch shows the wish until the PC reports it, 10 s at most.
+    func set(_ key: String, _ value: String, _ command: [String: Any]) {
+        if key != "reload" { wished[key] = value }
+        Task {
+            do { if !demoing { try await Relay.call("/api/command", command.merging(["type": "set"]) { $1 }) }; if key == "reload" { notice = "Sent to the PC: refresh the CRM" } else { try? await Task.sleep(for: .seconds(10)) } } catch { notice = "Not changed: \(error.localizedDescription)" }
+            if wished[key] == value { wished[key] = nil }
+        }
+    }
+
+    private var routes: [String: Route] = [:]
+    func route(_ from: String, _ to: String, _ city: String) async throws -> Route {
+        let key = city + "|" + from + "|" + to
+        if let kept = routes[key] { return kept }
+        #if DEBUG
+        if demoing { return Route(Demo.route) }
+        #endif
+        let got = Route(try await Relay.call("/api/map", ["from": from, "to": to, "city": city])["map"] as? [String: Any] ?? [:])
+        if got.state == "ready" { routes[key] = got }
+        return got
     }
 
     #if DEBUG

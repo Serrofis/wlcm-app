@@ -15,13 +15,18 @@ enum Demo {
         ]
         var today: [String: Any] = ["on": automation, "here": true, "set": ["mins": 30], "line": "", "until": soon(21)]
         if automation {
-            if ProcessInfo.processInfo.arguments.contains("-soon") {
-                status["tp"] = ["now": ["key": "x", "phase": "soon", "k": "final", "city": "Athens", "n": 1, "ids": ["102"], "goAt": now + 8000, "secs": 10] as [String: Any],
+            if ProcessInfo.processInfo.arguments.contains("-work") {
+                status["tp"] = ["now": ["key": "x", "phase": "work", "k": "bcg", "city": "Lisbon", "n": 2, "ids": ["103", "101"], "steps": ["EM", "A/C off", "BC", "Group", "A/C on"], "step": 2, "go": "BC", "goAt": now + 14000, "secs": 20] as [String: Any],
                                 "later": later(soon)] as [String: Any]
             } else { status["tp"] = ["later": later(soon), "stops": [["at": soon(21), "day": "today"]] as [[String: Any]]] as [String: Any] }
             today["needs"] = [["id": "103", "kind": "bcg", "label": "#w-1000103-1", "city": "Lisbon", "what": "BC & Group", "why": "The group message was not sent", "again": true]] as [[String: Any]]
         }
+        today["sw"] = ["acoff": true, "acon": true, "autobcg": true, "autofinal": true, "finaldctc": true, "latebk": false, "shiftstop": true]
+        today["set"] = ["mins": 30, "pace": 10, "msgs": 30]
+        today["msgs"] = 4
         status["ta"] = today
+        status["waVia"] = "pc"; status["waGrp"] = true; status["waPeople"] = "phone"; status["sugCity"] = true
+        status["sh"] = ["s": soon(-240), "e": soon(240), "t": ["n": 20, "a": 11, "nad": 3, "c": 2, "o": 4], "done": [["BC & Group", 12, 9], ["Final BC", 6, 5], ["A/C off", 8, 6], ["Raised", 3, 0]] as [[Any]], "groups": 14, "run": ["n": 3, "ms": 5400000], "errs": 1] as [String: Any]
         let activity: [[String: Any]] = [
             ["at": soon(-26), "x": "wlcm: #w-1000106-1 (Vienna) — raised 10%", "m": "pc"],
             ["at": soon(-19), "x": "WhatsApp · #w-1000104-1 → Tenerife drivers: sent ✓", "m": "pc"],
@@ -45,6 +50,7 @@ enum Demo {
             row["n"] = tag[1] == "no-tag" ? 1 : 0
             row["lo"] = [place]
             row["pd"] = [side == "pu" ? "PICKUP" : "DROP-OFF", side]
+            if partner == "Booking.com" { row["bk"] = [122, "", Date().timeIntervalSince1970 * 1000 + Double(minutes - 122) * 60000, 1, ""] as [Any] }
             if let ac { row["a"] = ac }
             if let raise { row["rz"] = [raise]; row["pk"] = color }
             if let off { row["ao"] = 1; row["ae"] = off }
@@ -62,10 +68,13 @@ enum Demo {
         return ["ok": true, "list": ["at": Date().timeIntervalSince1970 * 1000, "rows": rows, "vol": ["v": 164, "c": 153, "l": 3, "p": 8]] as [String: Any]]
     }
 
+    static let route: [String: Any] = ["state": "ready", "a": ["lon": 16.5697, "lat": 48.1103, "how": "place"] as [String: Any], "b": ["lon": 16.3690, "lat": 48.2030, "how": "street"] as [String: Any],
+                                       "line": [[16.5697, 48.1103], [16.49, 48.142], [16.43, 48.175], [16.40, 48.19], [16.3690, 48.2030]], "km": 19.4, "min": 24]
+
     static func card(_ id: String) -> [String: Any] {
         let now = Date().timeIntervalSince1970 * 1000
         let quick: [String: Any] = ["raise": [["", "No raise"], ["10", "+10%"], ["__to__", "Raise to %…"], ["__amount__", "New driver cost…"]], "notes": [["", "No note"], ["em", "em"], ["__custom__", "Custom note…"]],
-                                    "dc": 48.4, "pv": ["10": 53.2], "sr": "10", "srOn": 1]
+                                    "msgs": ["Hello, are you available for this transfer?"], "det": "Vienna, 27 Dec 18:50, Sedan", "dc": 48.4, "pv": ["10": 53.2], "sr": "10", "srOn": 1]
         let page: [String: Any] = [
             "city": "Vienna", "from": "Vienna International Airport (VIE), 1300 Schwechat", "to": "Hotel Example, Ringstrasse 1", "when": "27 Dec 18:50", "tc": 60, "dc": 48.4, "up": 10,
             "pax": 2, "bags": 3, "seats": "1 child seat", "car": "Sedan", "partner": "Airbnb",

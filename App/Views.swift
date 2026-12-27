@@ -37,9 +37,9 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-work", "-shift", "-hub", "-settings"]
                 if args.contains(where: demo.contains) { w.demo() }
-                if args.contains("-quickbar") { w.target = "106" }
+                if args.contains("-quickbar") || args.contains("-hub") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
             }
         }
@@ -153,6 +153,9 @@ struct QuickbarView: View {
     @State private var ask: String?
     @State private var error: String?
     @State private var busy = false
+    @State private var hub = ProcessInfo.processInfo.arguments.contains("-hub")
+    @State private var messages: [String] = []
+    @State private var details = ""
 
     var body: some View {
         NavigationStack {
@@ -162,13 +165,23 @@ struct QuickbarView: View {
                         RowView(row: row)
                         if let reading { Text(reading).font(.footnote).foregroundStyle(Color.soft) } else { choices }
                         if let error { Text(error).foregroundStyle(Color.warm) }
-                        Group {
+                        Picker("", selection: $hub) { Text("CRM").tag(false); Text("Hub").tag(true) }.pickerStyle(.segmented)
+                        if hub { HubSteps(row: row) { problem in if let problem { error = problem } else { left("Hub steps", row.city) } } } else { Group {
                             HStack { key("bc"); key("bcg") }
                             HStack { key("final"); key("apply") }
-                            if !row.acOff { key("acoff") }
+                            HStack {
+                                key(row.acOff ? "ac" : "acoff")
+                                if !messages.isEmpty {
+                                    Menu("Copy message") {
+                                        Button("Details only, no message") { copy("", row) }
+                                        ForEach(messages, id: \.self) { one in Button(one.count > 60 ? one.prefix(59) + "…" : one) { copy(one, row) } }
+                                    }
+                                    .menuStyle(.button).buttonStyle(Key())
+                                }
+                            }
                         }
-                        .disabled(busy).opacity(busy ? 0.5 : 1)
-                        Text("Cancel, Hub, Companies and Suggested stay in the current app for this test version.").font(.footnote).foregroundStyle(Color.soft)
+                        .disabled(busy).opacity(busy ? 0.5 : 1) }
+                        Text("Companies and Suggested stay in the current app for now. Cancel is on the transfer’s page.").font(.footnote).foregroundStyle(Color.soft)
                     } else { Text("This transfer is no longer in the list.").foregroundStyle(Color.soft) }
                 }
                 .padding(14)
@@ -180,7 +193,7 @@ struct QuickbarView: View {
         .preferredColorScheme(.dark)
         .confirmationDialog(question, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible, presenting: ask) { action in
             Button("Yes, send") { send(action) }
-        } message: { action in Text(([Act.what(action)] + (action == "acoff" ? [] : picked)).joined(separator: "\n")) }
+        } message: { action in Text(([Act.what(action)] + (bare(action) ? [] : picked)).joined(separator: "\n")) }
         .task { await read() }
     }
 
@@ -210,20 +223,33 @@ struct QuickbarView: View {
     private func key(_ action: String) -> some View {
         Button(Act.name(action)) {
             error = nil
-            if action != "acoff" && note == "__custom__" && custom.trimmingCharacters(in: .whitespaces).isEmpty { error = "Type the custom note first."; return }
-            if action != "acoff" && raiseValue == nil { error = raise == "__to__" ? "Type the % to set first (0-100)." : "Type the new driver cost first."; return }
+            if !bare(action) && note == "__custom__" && custom.trimmingCharacters(in: .whitespaces).isEmpty { error = "Type the custom note first."; return }
+            if !bare(action) && raiseValue == nil { error = raise == "__to__" ? "Type the % to set first (0-100)." : "Type the new driver cost first."; return }
             ask = action
         }
-        .buttonStyle(action == "apply" ? Key() : Key.act(action))
+        .buttonStyle(action == "apply" || action == "ac" ? Key() : Key.act(action))
+    }
+
+    private func bare(_ action: String) -> Bool { action == "acoff" || action == "ac" }
+    private func copy(_ message: String, _ row: Row) {
+        UIPasteboard.general.string = (message.isEmpty ? "" : message + "\n\n") + details
+        dismiss()
+        Task { try? await Task.sleep(for: .seconds(0.6)); w.notice = "Copied for \(row.city)" }
+    }
+    /// Sent: back to the list, with one line that says so
+    private func left(_ what: String, _ city: String) {
+        if w.wide != true { w.open = nil }
+        dismiss()
+        Task { try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(what) for \(city)" }
     }
 
     private func send(_ action: String) {
-        let city = w.row(id)?.city ?? "", bare = action == "acoff"
+        let city = w.row(id)?.city ?? "", bare = bare(action)
         busy = true
         Task {
             error = await w.send(action, id, city, raise: bare ? "" : raiseValue ?? "", note: bare ? "" : note, custom: bare ? "" : custom)
             busy = false
-            if error == nil { if w.wide != true { w.open = nil }; dismiss(); try? await Task.sleep(for: .seconds(0.6)); w.notice = "Sent to the PC: \(Act.name(action)) for \(city)" }
+            if error == nil { left(Act.name(action), city) }
         }
     }
 
@@ -236,6 +262,8 @@ struct QuickbarView: View {
             raises = pairs(quick["raise"])
             notes = pairs(quick["notes"])
             cost = number(quick["dc"])
+            details = text(quick["det"])
+            messages = details.isEmpty ? [] : (quick["msgs"] as? [Any] ?? []).map { text($0) }.filter { !$0.isEmpty }
             costs = (quick["pv"] as? [String: Any] ?? [:]).compactMapValues(number)
             raise = raises.first?[0] ?? ""
             note = notes.first?[0] ?? ""
@@ -266,7 +294,8 @@ struct TestView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Alerts") {
+                SettingsList()
+                Section("Alerts on this device") {
                     Toggle("Sound on this device", isOn: $sound).onChange(of: sound) { _, now in Alerts.sound = now }
                     Toggle("Urgent ones ring like an alarm, also on silent", isOn: $ring).onChange(of: ring) { _, now in
                         guard now else { Alerts.ring = false; return }
@@ -288,7 +317,7 @@ struct TestView: View {
                     Button("Unpair this device", role: .destructive) { leaving = true }
                 }
             }
-            .navigationTitle("Test").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { dismiss() } }
         }
         .preferredColorScheme(.dark)

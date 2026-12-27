@@ -10,7 +10,7 @@ enum Day: String, CaseIterable {
 struct MainView: View {
     @EnvironmentObject private var w: Watcher
     @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : 0
-    @State private var testing = false
+    @State private var testing = ProcessInfo.processInfo.arguments.contains("-settings")
 
     /// One sheet at a time: the Quickbar goes over the transfer it came from, and back to it
     enum Page: Identifiable {
@@ -111,6 +111,7 @@ struct TransfersView: View {
                     ShiftPanel()
                     if let text = w.problem { Text(text).foregroundStyle(Color.warm).frame(maxWidth: .infinity, alignment: .leading) }
                     if !w.pcOn { PcPanel() }
+                    if let hub = w.pc.hub, w.hubDone != hub.id { HubWarningBox(one: hub).transition(.move(edge: .top).combined(with: .opacity)) }
                     days
                     counts
                     needBox
@@ -186,6 +187,7 @@ struct TransfersView: View {
     /// While Today's automation runs: only what it left for you. Otherwise every transfer that waits for a step.
     @ViewBuilder private var needBox: some View {
         if let auto = w.auto {
+            if !w.needs.isEmpty { waiting(w.needs) } // about to cancel by itself although the automation is on
             if !auto.needs.isEmpty {
                 Panel {
                     Text(auto.needs.count == 1 ? "1 needs you" : "\(auto.needs.count) need you").font(.headline).foregroundStyle(Color.mint2)
@@ -207,8 +209,9 @@ struct TransfersView: View {
                     Button("Yes, try again") { send("retry:" + one.kind, one.id, one.city) }
                 }
             }
-        } else if !w.needs.isEmpty {
-            let needs = w.needs
+        } else if !w.needs.isEmpty { waiting(w.needs) }
+    }
+    private func waiting(_ needs: [Need]) -> some View {
             Panel {
                 Text(needs.count == 1 ? "1 needs you" : "\(needs.count) need you").font(.headline).foregroundStyle(Color.mint2)
                 ForEach(needs.prefix(3)) { need in
@@ -229,7 +232,6 @@ struct TransfersView: View {
                 }
                 if needs.count > 3 { Text("and \(needs.count - 3) more in the list").font(.footnote).foregroundStyle(Color.soft) }
             }
-        }
     }
 
     @ViewBuilder private var list: some View {
@@ -244,10 +246,12 @@ struct TransfersView: View {
             LazyVStack(spacing: 6) {
                 if table { TableHead() }
                 ForEach(shown) { row in
-                    RowView(row: row, table: table, chosen: wide && w.open == row.id, onIt: w.plan?.on(row.id), back: { back = row })
+                    RowView(row: row, table: table, chosen: wide && w.open == row.id, job: w.plan?.job(row.id), back: { back = row })
                         .onTapGesture { w.open = row.id }
+                        .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .scale(scale: 0.96).combined(with: .opacity)))
                 }
             }
+            .animation(.snappy(duration: 0.4), value: shown.map(\.id))
             .confirmationDialog(back.map { "A/C back on for \($0.city)?" } ?? "", isPresented: Binding(get: { back != nil }, set: { if !$0 { back = nil } }), titleVisibility: .visible, presenting: back) { row in
                 Button("Yes, A/C back on") { send("acon", row.id, row.city) }
             }
@@ -342,28 +346,25 @@ struct AutomationBar: View {
     /// The circle, what it does now and what comes next with the times
     private func running(_ auto: Auto) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { time in
-            let dial = (w.plan ?? Plan([:], skew: 0)).dial(time.date, wait: auto.wait)
+            let plan = w.plan ?? Plan([:], skew: 0), dial = plan.dial(time.date, wait: auto.wait)
+            let next = plan.steps.filter { ($0.at ?? .distantFuture) > time.date }
             VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 11) {
-                    ZStack {
-                        Circle().stroke(Color.edge, lineWidth: 4)
-                        Circle().trim(from: 0, to: dial.part).stroke(dial.bad ? Color.warm : .mint2, style: StrokeStyle(lineWidth: 4, lineCap: .round)).rotationEffect(.degrees(-90))
-                        Text(dial.ring).font(.system(size: 14, weight: .bold).monospacedDigit()).minimumScaleFactor(0.7).lineLimit(1).padding(6)
-                    }
-                    .frame(width: 48, height: 48)
+                HStack(spacing: 12) {
+                    Ring(plan: plan, wait: auto.wait, size: w.wide == true ? 66 : 54)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(dial.small).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(dial.bad ? Color.warm : .soft)
-                        Text(dial.title).font(.system(size: 16, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8)
+                        Text(dial.title).font(.system(size: w.wide == true ? 19 : 16, weight: .bold)).lineLimit(2).minimumScaleFactor(0.8).id(dial.title).transition(.push(from: .bottom))
                         if !dial.line.isEmpty { Text(dial.line).font(.system(size: 12.5)).foregroundStyle(Color.soft).lineLimit(2) }
                     }
+                    .animation(.snappy, value: dial.title).clipped()
                     Spacer(minLength: 0)
                     Button(waits ? "…" : "Stop") { asking = "stop" }.font(.system(size: 14, weight: .bold)).foregroundStyle(Color.mint2).buttonStyle(.plain)
                         .padding(.horizontal, 14).frame(height: 36).background(Color.mint2.opacity(0.1), in: Capsule()).overlay(Capsule().stroke(Color.mint2.opacity(0.5))).disabled(waits)
                 }
+                if let now = plan.now, now.names.count > 1, now.phase != "look" { StepLine(now: now).padding(.vertical, 2).transition(.opacity.combined(with: .move(edge: .top))) }
                 ForEach(Array((w.plan?.mine ?? []).prefix(3).enumerated()), id: \.offset) { one in
                     Text(mine(one.element, time.date)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(one.element.done && one.element.bad ? Color.warm : .white)
                 }
-                let next = (w.plan?.steps ?? []).filter { ($0.at ?? .distantFuture) > time.date }
                 if !next.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 7) {
@@ -372,13 +373,18 @@ struct AutomationBar: View {
                                     Text(stop.at.map { (stop.about ? "~" : "") + clock($0) } ?? "Next").font(.system(size: 13, weight: .bold).monospacedDigit())
                                     Text(stop.text).font(.system(size: 11)).foregroundStyle(stop.text.contains("autocancel") ? Color.amber : .soft)
                                 }
-                                .lineLimit(1).padding(.horizontal, 9).padding(.vertical, 6).background(Color.raised, in: RoundedRectangle(cornerRadius: 9))
+                                .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
+                                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: stop.text.contains("tops") ? [4, 3] : [])) }
+                                .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
                             }
                         }
                     }
                 }
             }
-            .padding(12).background(Color(hex: 0x10201B), in: RoundedRectangle(cornerRadius: 14)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.mint2.opacity(0.35)))
+            .padding(13)
+            .background(LinearGradient(colors: [Color(hex: 0x14302A), Color(hex: 0x0D1916)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LinearGradient(colors: [.mint2.opacity(0.55), .mint2.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            .animation(.snappy(duration: 0.45), value: next.map(\.text)).animation(.snappy, value: plan.now?.names)
         }
     }
     private func mine(_ one: Plan.Mine, _ now: Date) -> String {
@@ -410,23 +416,31 @@ struct ActivityPanel: View {
     @Binding var all: Bool
     let short: Bool
     @EnvironmentObject private var w: Watcher
+    @State private var shift = ProcessInfo.processInfo.arguments.contains("-shift")
 
     var body: some View {
         let lines = w.pc.activity.prefix(all ? 100 : 1)
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("wlcm activity").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color.mint2)
+                Text(shift ? "Shift" : "wlcm activity").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(Color.mint2)
                 Spacer()
-                if short, w.pc.activity.count > 1 { Button(all ? "Show less" : "Show all") { all.toggle() }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain) }
+                Button(shift ? "Activity" : "Shift") { withAnimation(.snappy) { shift.toggle() } }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain).padding(.trailing, short ? 10 : 0)
+                if short, !shift, w.pc.activity.count > 1 { Button(all ? "Show less" : "Show all") { all.toggle() }.font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain) }
             }
+            if shift {
+                TimelineView(.everyMinute) { _ in ShiftBox(shift: w.pc.shift) }
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
+            } else {
             LazyVStack(alignment: .leading, spacing: 5) {
                 if !w.pc.nowLine.isEmpty, w.auto == nil {
                     Text("\(Text("Now  ").bold().foregroundStyle(w.pc.nowTone == "off" ? Color.soft : w.pc.nowTone == "warn" ? .amber : .mint2))\(w.pc.nowLine)").font(.system(size: 12.5))
                 }
                 if lines.isEmpty { Text("No activity yet.").font(.system(size: 12.5)).foregroundStyle(Color.soft) }
-                ForEach(lines) { line in item(line) }
+                ForEach(lines) { line in item(line).transition(.move(edge: .top).combined(with: .opacity)) }
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
+            .animation(.snappy, value: lines.first?.at)
+            }
         }
     }
 
@@ -463,23 +477,29 @@ struct RowView: View {
     let row: Row
     var table = false
     var chosen = false
-    var onIt: String?
+    var job: Plan.Job?
     var back: (() -> Void)?
 
     var body: some View {
-        content
-            .padding(.leading, 12).padding(.trailing, table ? 12 : 8).padding(.vertical, 8)
-            .background(chosen ? Color(hex: 0x1F1F24) : .panel)
+        VStack(spacing: 7) {
+            content
+            if let late = row.late { LateLine(row: row, late: late) }
+        }
+            .padding(.leading, 12).padding(.trailing, table ? 12 : 8).padding(.vertical, 8).padding(.bottom, job == nil ? 0 : 13)
+            .background { ZStack { chosen ? Color(hex: 0x1F1F24) : Color.panel; if let job { RowFill(job: job).transition(.opacity) } } }
+            .overlay(alignment: .bottom) { if let job { RowTab(job: job).transition(.move(edge: .bottom).combined(with: .opacity)) } }
             .overlay(alignment: .leading) { Rectangle().fill(edge).frame(width: 4) }
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(onIt == nil ? Color.edge : .mint2.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(job == nil ? Color.edge : job?.bad == true ? .warm.opacity(0.8) : .mint2.opacity(0.75)))
+            .shadow(color: job == nil ? .clear : .mint2.opacity(0.18), radius: 10)
+            .animation(.easeInOut(duration: 0.5), value: job?.phase)
             .contentShape(Rectangle())
     }
 
     @ViewBuilder private var content: some View {
         if table {
             HStack(spacing: 5) {
-                VStack(alignment: .leading, spacing: 2) { city.lineLimit(1).minimumScaleFactor(0.8); working }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) { city.lineLimit(1).minimumScaleFactor(0.8) }.frame(maxWidth: .infinity, alignment: .leading)
                 cell(0) { partner }
                 tbo.padding(.vertical, 4).frame(width: slots[1].width).background(tboFill, in: Capsule())
                 cell(2) { ac }
@@ -493,7 +513,7 @@ struct RowView: View {
             }
         } else {
             HStack(spacing: 5) {
-                VStack(alignment: .leading, spacing: 5) { city.lineLimit(2).minimumScaleFactor(0.85); working; tags(row.chips) }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 5) { city.lineLimit(2).minimumScaleFactor(0.85); tags(row.chips) }.frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 5) { partner; tags(Array(row.raises.prefix(1))) }.frame(width: 48, alignment: .leading)
                 VStack(alignment: .leading, spacing: 5) { car; price }.frame(width: 60, alignment: .leading)
                 VStack(spacing: 5) { side; ac }.frame(width: 36)
@@ -514,9 +534,6 @@ struct RowView: View {
             Circle().strokeBorder(row.worked == 1 ? Color.mint2 : row.worked == 2 ? Color(hex: 0xFF8FD5) : Color(hex: 0x71717A), lineWidth: row.worked == 0 ? 1 : 4).frame(width: 8, height: 8)
             Text(row.city).font(.system(size: 15, weight: .bold))
         }
-    }
-    @ViewBuilder private var working: some View {
-        if let onIt { Text(onIt).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Color.mint2).padding(.horizontal, 6).padding(.vertical, 1).background(Color.mint2.opacity(0.14), in: Capsule()) }
     }
     private var partner: some View {
         Text(row.partner == "Booking.com" ? "B.com" : row.partner).font(.system(size: 12.5)).lineLimit(1)
@@ -620,6 +637,7 @@ struct TransferPage: View {
     @EnvironmentObject private var w: Watcher
     @State private var card: [String: Any]?
     @State private var reading = true
+    @State private var cancelling = false
     @State private var error: String?
 
     var body: some View {
@@ -633,7 +651,18 @@ struct TransferPage: View {
                             if reading { Text("Reading \(row.city) \(row.label) from the CRM…").foregroundStyle(Color.soft) } else if error == nil { Text("The PC sent no details for this one.").foregroundStyle(Color.soft) }
                         }
                         if let error { Text(error).foregroundStyle(Color.warm) }
-                        if !reading { Button("Read again") { Task { await read(fresh: true) } }.font(.subheadline).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain) }
+                        if !reading {
+                            HStack {
+                                Button("Read again") { Task { await read(fresh: true) } }.foregroundStyle(Color(hex: 0x52C2FF))
+                                Spacer()
+                                Button("Cancel this transfer") { cancelling = true }.foregroundStyle(Color.warm)
+                            }
+                            .font(.subheadline).buttonStyle(.plain)
+                            .confirmationDialog("Cancel \(row.city) \(row.label)?", isPresented: $cancelling, titleVisibility: .visible) {
+                                Button("Yes, cancel the transfer", role: .destructive) { Task { w.notice = await w.send("nad", id, row.city) ?? "Sent to the PC: cancel \(row.city)" } }
+                                Button("Back", role: .cancel) {}
+                            } message: { Text("The transfer is CANCELLED as “No Available driver”, with the note “cancelled as NAD”. This cannot be undone.") }
+                        }
                     } else { Text("This transfer is no longer in the list.").foregroundStyle(Color.soft) }
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -693,6 +722,7 @@ struct TransferPage: View {
                 Label(one.element.0, systemImage: one.element.1).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(one.element.2).padding(.horizontal, 10).frame(height: 27).background(one.element.2.opacity(0.14), in: Capsule())
             }
         }
+        if let late = row.late { LateLine(row: row, late: late, full: true) }
         section("Steps", .mint2) {
             let steps = Steps(d, row)
             Flow {
@@ -713,6 +743,7 @@ struct TransferPage: View {
         }
         let history = d["hist"] as? [[String: Any]] ?? []
         if !history.isEmpty { section("History", .soft) { ForEach(Array(history.enumerated()), id: \.offset) { line($0.element) } } }
+        if !text(d["from"]).isEmpty || !text(d["to"]).isEmpty { section("Map", Color(hex: 0x4AA8FF)) { RouteMap(from: text(d["from"]), to: text(d["to"]), city: text(d["city"])) } }
     }
 
     private func stop(_ place: String, filled: Bool) -> some View {

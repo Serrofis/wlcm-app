@@ -41,6 +41,8 @@ enum Act {
         case "stop": return "Stop"
         case "acon": return "A/C back on"
         case "wake": return "Wake PC"
+        case "nad": return "Cancel"
+        case "ac": return "A/C on"
         default: return action
         }
     }
@@ -48,6 +50,7 @@ enum Act {
         if part(action)?.key == "retry" { return "The automation does this step again." }
         switch action {
         case "bcg": return "Broadcast and the city WhatsApp group message."
+        case "ac", "acon": return "AutoCancel goes back on."
         case "bc": return "Broadcast, no WhatsApp group."
         case "final": return "Broadcast with A/C on, and the group message."
         case "acoff": return "It does not cancel by itself until A/C is back on."

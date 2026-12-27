@@ -44,6 +44,8 @@ enum Relay {
         switch action {
         case "stop": try await call("/api/command", ["type": "today", "value": "stop"])
         case "wake": try await call("/api/command", ["type": "wake"])
+        case "nad": try await call("/api/command", ["type": "quick", "item": item, "action": "nad"])
+        case "ac": try await call("/api/command", ["type": "bulk", "items": [item], "action": "ac"]) // it flips: only for one that is off
         case "acon": try await call("/api/command", ["type": "quick", "item": item, "action": "acon"])
         case "acoff": try await call("/api/command", ["type": "quick", "item": item, "action": "acoff"])
         default: try await call("/api/command", ["type": "bulk", "items": [item], "action": action, "raise": raise, "note": note, "custom": custom])
@@ -119,6 +121,7 @@ struct Row: Identifiable, Equatable {
     var side = "", places: [String] = [], placeNames = "" // P, D or P+D; symbols; "airport port"
     var worked = 0        // 1 you, 2 only wlcm
     var acBack: Date?     // A/C off: when its time is over
+    var late: Late?       // Booking.com: cancelled by itself, yes or no
 
     /// at: when the PC read the list; skew: this device's clock minus the box's (both in ms)
     init?(_ d: [String: Any], at: Double, skew: Double) {
@@ -151,6 +154,12 @@ struct Row: Identifiable, Equatable {
         if placeNames.contains("airport") { places.append("airplane") }
         if marks.contains(where: { text($0.count > 1 ? $0[1] : nil).lowercased().hasPrefix("port") }) { places.append("ferry") }
         if placeNames.contains("train") { places.append("tram") }
+        if let bk = d["bk"] as? [Any], !bk.isEmpty {
+            let part: (Int) -> Any? = { bk.indices.contains($0) ? bk[$0] : nil }
+            var one = Late(minutes: Int(number(part(0)) ?? 122), state: text(part(1)), why: text(part(4)), can: (part(3) as? NSNumber)?.boolValue ?? false)
+            if let due = number(part(2)), due > 0 { one.at = Date(timeIntervalSince1970: (due / 60000).rounded() * 60) } else { one.at = pickup?.addingTimeInterval(-Double(one.minutes) * 60) }
+            late = one
+        }
         worked = Int(number(d["wk"]) ?? 0)
         acBack = acOff ? (date(d["ae"]) ?? date(d["a"])) : nil
     }

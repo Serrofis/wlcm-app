@@ -74,13 +74,15 @@ struct Plan: Equatable {
     struct Now: Equatable {
         var phase = "", what = "", city = "", step = "", go = ""
         var ids: [String] = []
+        var names: [String] = [], index = 0 // its steps, and the one it is at
+        var kind = ""
         var goAt: Date?
         var seconds = 0.0
         var bad = false
         var wa: WhatsApp?
     }
-    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false }
-    struct Mine: Equatable { var text: String; var done: Bool; var bad: Bool; var note: String; var wa: WhatsApp? }
+    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false; var end = false }
+    struct Mine: Equatable { var text: String; var done: Bool; var bad: Bool; var note: String; var wa: WhatsApp?; var ids: [String] = [] }
 
     var now: Now?
     var steps: [Stop] = [] // by the clock, autocancels and the end too
@@ -95,6 +97,7 @@ struct Plan: Equatable {
             out.phase = text(n["phase"])
             out.city = (text(n["d"]) == "tomorrow" ? "Tomorrow " : "") + text(n["city"])
             out.what = out.city + ": " + (Plan.kinds[text(n["k"])] ?? "") + (count > 1 ? " (\(count))" : "")
+            out.names = names; out.index = index; out.kind = Plan.kinds[text(n["k"])] ?? ""
             out.step = names.indices.contains(index) ? names[index] : ""
             out.go = text(n["go"])
             out.ids = (n["ids"] as? [Any] ?? []).map { text($0) }
@@ -105,17 +108,18 @@ struct Plan: Equatable {
             now = out
         }
         var all: [(at: Date?, text: String, about: Bool)] = []
+        let after = Int(number(d["after"]) ?? 0)
         for one in d["next"] as? [[String: Any]] ?? [] { let when = moment(one["at"], skew); all.append((when, text(one["t"]), when != nil)) }
         for one in d["later"] as? [[String: Any]] ?? [] { all.append((moment(one["at"], skew), text(one["t"]), (one["about"] as? NSNumber)?.boolValue ?? false)) }
         let ends = d["stops"] as? [[String: Any]] ?? []
         for one in ends {
             let word = ends.count > 1 ? (text(one["day"]) == "tomorrow" ? "Tomorrow stops" : "Today stops") : "Stops by itself"
-            all.append((moment(one["at"], skew), word, false))
+            all.append((moment(one["at"], skew), word + (after > 0 ? ", \(after) more after it" : ""), false))
         }
         all.sort { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }
         steps = all.enumerated().map { Stop(id: $0.offset, at: $0.element.at, text: $0.element.text, about: $0.element.about) }
         for one in d["mine"] as? [[String: Any]] ?? [] {
-            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew)))
+            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew), ids: (one["ids"] as? [Any] ?? []).map { text($0) }))
         }
     }
 
@@ -124,10 +128,39 @@ struct Plan: Equatable {
         if let now, now.wa?.hand == true { return now.what }
         return mine.first { $0.wa?.hand == true }?.text
     }
-    /// The transfer it is about to do, or doing
-    func on(_ id: String) -> String? {
-        guard let now, now.ids.contains(id) else { return nil }
-        return now.phase == "soon" ? "wlcm next" : now.phase == "work" ? "wlcm on it" : nil
+    /// What happens with one transfer right now: for its row
+    struct Job: Equatable {
+        var phase = "", kind = "", step = "", go = ""
+        var index = 0, count = 0
+        var goAt: Date?
+        var seconds = 0.0
+        var bad = false
+
+        /// How much of the row is filled
+        func part(_ time: Date) -> Double {
+            guard phase == "work" else { return phase == "done" ? 1 : 0 }
+            let total = Double(max(1, count))
+            var inside = 0.5
+            if !go.isEmpty, let goAt, seconds > 0 { inside = 1 - max(0, min(1, goAt.timeIntervalSince(time) / seconds)) }
+            return min(1, (Double(index) + inside) / total)
+        }
+        func word(_ time: Date) -> String {
+            switch phase {
+            case "soon": return kind + " in " + countdown(goAt ?? time, now: time, most: seconds)
+            case "done": return bad ? "Needs you" : kind + " done"
+            default:
+                let name = step.isEmpty ? kind : step
+                if !go.isEmpty, let goAt, goAt > time { return name + " in " + countdown(goAt, now: time, most: seconds) }
+                return name + "…"
+            }
+        }
+    }
+    func job(_ id: String) -> Job? {
+        if let now, now.ids.contains(id), ["soon", "work", "done"].contains(now.phase) {
+            return Job(phase: now.phase, kind: now.kind, step: now.step, go: now.go, index: now.index, count: now.names.count, goAt: now.goAt, seconds: now.seconds, bad: now.bad)
+        }
+        guard let own = mine.first(where: { $0.ids.contains(id) }) else { return nil }
+        return Job(phase: own.done ? "done" : "work", kind: own.text, step: "", index: 0, count: 1, bad: own.bad)
     }
 
     struct Dial { var ring: String; var part: Double; var small: String; var title: String; var line: String; var bad = false }
@@ -139,12 +172,13 @@ struct Plan: Equatable {
             case "look": return Dial(ring: "…", part: 1, small: "Reading the notes", title: now.city, line: nextLine)
             case "soon":
                 let left = max(0, min(now.seconds, now.goAt?.timeIntervalSince(time) ?? 0))
-                return Dial(ring: "\(Int(left.rounded(.up)))s", part: now.seconds > 0 ? left / now.seconds : 0, small: "Starts in \(countdown(now.goAt ?? time, now: time, most: now.seconds))", title: now.what, line: "Stop now and nothing is sent")
+                return Dial(ring: "\(Int(left.rounded(.up)))", part: now.seconds > 0 ? left / now.seconds : 0, small: "Starts in \(countdown(now.goAt ?? time, now: time, most: now.seconds))", title: now.what, line: "Stop now and nothing is sent")
             case "done": return Dial(ring: now.bad ? "!" : "✓", part: 1, small: now.bad ? "Needs you" : "Done", title: now.what, line: now.bad ? now.step : (wa ?? nextLine), bad: now.bad)
             default:
                 var line = wa ?? now.step
                 if wa == nil, !now.go.isEmpty, let at = now.goAt { line += (now.go == now.step ? "" : ", " + now.go) + " in " + countdown(at, now: time, most: now.seconds) }
-                return Dial(ring: "…", part: 1, small: "Now", title: now.what, line: line)
+                let count = max(1, now.names.count)
+                return Dial(ring: now.names.count > 1 ? "\(now.index + 1)/\(count)" : "…", part: (Double(now.index) + 0.5) / Double(count), small: "Now", title: now.what, line: line)
             }
         }
         guard let next = steps.first(where: { ($0.at ?? .distantPast) > time }), let at = next.at else {
@@ -166,6 +200,8 @@ struct PcInfo: Equatable {
     var refresh: Date?
     var run: (day: String, city: String, stopping: Bool)?
     var lock: (day: String, next: Date?)?
+    var shift: ShiftNumbers?
+    var hub: HubWarning?
     var acOff: [Watch] = [], reminders: [Watch] = []
     var nowLine = "", nowTone = ""
     var activity: [LogLine] = []
@@ -181,6 +217,8 @@ struct PcInfo: Equatable {
         if waiting + running > 0 { waitLine = "\(waiting) waiting · \(running) running" }
         if let r = status["run"] as? [String: Any] { run = (text(r["day"]), text(r["city"]), (r["stop"] as? NSNumber)?.boolValue ?? false) }
         if let l = status["dayLock"] as? [String: Any] { lock = (text(l["day"]), moment(l["next"], pcSkew)) }
+        shift = ShiftNumbers(status["sh"], skew: pcSkew)
+        hub = HubWarning(status["hubq"], skew: pcSkew)
         let watch = status["watch"] as? [String: Any] ?? [:]
         let read: (Any?) -> [Watch] = { value in
             (value as? [[String: Any]] ?? []).enumerated().map { n, one in
@@ -195,7 +233,7 @@ struct PcInfo: Equatable {
     static func == (a: PcInfo, b: PcInfo) -> Bool {
         a.seen == b.seen && a.page == b.page && a.version == b.version && a.mode == b.mode && a.waitLine == b.waitLine && a.whatsapp == b.whatsapp
             && a.refresh == b.refresh && a.refreshOn == b.refreshOn && a.run?.day == b.run?.day && a.run?.city == b.run?.city && a.lock?.day == b.lock?.day
-            && a.acOff == b.acOff && a.reminders == b.reminders && a.nowLine == b.nowLine && a.activity == b.activity
+            && a.shift == b.shift && a.hub == b.hub && a.acOff == b.acOff && a.reminders == b.reminders && a.nowLine == b.nowLine && a.activity == b.activity
     }
 }
 
