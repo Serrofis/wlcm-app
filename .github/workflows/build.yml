@@ -12,7 +12,7 @@ permissions:
   contents: write # to attach the files to the "test-build" release
 jobs:
   app:
-    runs-on: macos-26
+    runs-on: macos-26-intel # the Apple silicon ones (macos-26) had no free machines on 27 Dec
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +47,7 @@ jobs:
           gh release upload test-build out/wlcm.ipa --clobber
   pictures: # with made-up transfers; a Mac for each device, at the same time as the build
     if: ${{ inputs.pictures || contains(github.event.head_commit.message, '[pictures]') }}
-    runs-on: macos-26
+    runs-on: macos-26-intel # the Apple silicon ones (macos-26) had no free machines on 27 Dec
     timeout-minutes: 25
     strategy:
       fail-fast: false

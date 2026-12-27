@@ -451,7 +451,7 @@ struct Need: Identifiable, Equatable {
         guard !demoing else { return }
         demoing = true
         paired = true
-        take(Demo.state(automation: ProcessInfo.processInfo.arguments.contains("-auto")), Demo.list())
+        take(Demo.state(automation: ProcessInfo.processInfo.arguments.contains { $0 == "-auto" || $0 == "-work" }), Demo.list())
         lastCheck = Date()
         shiftEnd = Date().addingTimeInterval(6 * 3600)
         fresh = ["101"]
