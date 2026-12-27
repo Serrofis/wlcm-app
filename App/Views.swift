@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import UserNotifications
+import WidgetKit
 
 extension Color {
     static let ground = Color(hex: 0x09090B)
@@ -36,7 +37,7 @@ struct RootView: View {
     var body: some View {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
+        if args.contains("-widgets") { WidgetsPicture() } else if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
                 let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
                 if args.contains(where: demo.contains) { w.demo() }
@@ -346,6 +347,22 @@ struct TestView: View {
 }
 
 #if DEBUG
+struct WidgetsPicture: View {
+    private let auto = HomeEntry(items: [.init(id: "3", city: "Lisbon", what: "BC & Group")], open: 14, untagged: 5, all: 164, covered: 150, automation: true)
+    private func one(_ e: HomeEntry, _ family: WidgetFamily, _ width: CGFloat, _ height: CGFloat) -> some View {
+        HomeFace(e: e, family: family).padding(family == .accessoryRectangular || family == .accessoryCircular ? 8 : 16).frame(width: width, height: height)
+            .background(Color.panel, in: RoundedRectangle(cornerRadius: family == .accessoryCircular ? 38 : 22))
+    }
+    var body: some View {
+        VStack(spacing: 14) {
+            one(.sample, .systemMedium, 364, 170)
+            HStack(spacing: 24) { one(.sample, .systemSmall, 170, 170); one(HomeEntry(open: 8), .systemSmall, 170, 170) }
+            one(auto, .systemMedium, 364, 170)
+            HStack(spacing: 24) { one(HomeEntry(state: .setup), .systemSmall, 170, 170); one(.sample, .accessoryRectangular, 172, 76) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(hex: 0x3A4A5A))
+    }
+}
 struct CardsPicture: View {
     private var all: [ShiftAttributes.ContentState] {
         [.init(mode: .need, item: "1", kind: "New on Today", city: "Rome", word: "A/C", deadline: Date().addingTimeInterval(720), line: "15:30 · Airbnb · Sedan · 60€ · 44€", action: "bcg", more: 2),
