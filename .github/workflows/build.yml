@@ -13,7 +13,7 @@ permissions:
 jobs:
   app:
     runs-on: macos-26-intel # the Apple silicon ones (macos-26) had no free machines on 27 Dec
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Make the project

@@ -3,7 +3,7 @@ import SwiftUI
 import WidgetKit
 
 @main struct CardBundle: WidgetBundle {
-    @WidgetBuilder var body: some Widget {
+    @WidgetBundleBuilder var body: some Widget {
         ShiftCardWidget()
         HomeWidget()
     }

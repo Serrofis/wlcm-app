@@ -5,7 +5,9 @@ the same button commands. Nothing on the box or in the extension was changed for
 
 - `App`: pairing, the checks during a shift, alerts, the test log. `Transfers.swift` has the screens in the current app's layout,
   `Plan.swift` reads the automations, the activity and the PC's state, `Demo.swift` makes up transfers for the pictures.
-- `Shared` and `Card`: the shift card on the Lock Screen (Live Activity).
+- `People.swift`: Suggested and Companies, and the messages this device sends through WhatsApp. `Overview.swift`: the cities, from the PC's Overview page.
+- `Shared` and `Card`: the shift card on the Lock Screen (Live Activity). `Card/Home.swift`: the widgets. Without app groups they read the box
+  by themselves, with the pairing key that is copied in the app's settings and pasted in the widget's.
 - `Alert`: the held-open new transfer alert, where "BC & Group" asks "Sure?" in place.
 - `project.yml`: XcodeGen makes the Xcode project from it. GitHub builds `wlcm.ipa` on every push to `main` or `claude/project-thread-dzvb4z`; put `[pictures]`
   in the commit message to also get pictures from a simulated iPhone and iPad, with made-up transfers. GitHub's Intel Macs are used: they are free for a public repository, and the newer ones had long queues.
