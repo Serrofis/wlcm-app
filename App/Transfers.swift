@@ -1025,6 +1025,7 @@ struct WatchView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(one.end.map { over ? due : left($0) } ?? "").fontWeight(.bold).foregroundStyle(over ? Color.warm : .mint2)
                     Text(one.city + (one.note.isEmpty ? "" : ": " + one.note)).frame(maxWidth: .infinity, alignment: .leading)
+                    if one.driver { Text("has a driver").font(.footnote).foregroundStyle(Color.mint2) }
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { if w.row(one.item) != nil { tab = 0; w.open = one.item } else { w.notice = "That transfer is not in the list now." } }

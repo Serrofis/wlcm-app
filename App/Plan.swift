@@ -200,7 +200,7 @@ struct Plan: Equatable {
 
 /// The line under the title, the Watch and History pages and the activity
 struct PcInfo: Equatable {
-    struct Watch: Equatable, Identifiable { var id = "", item = "", city = "", note = ""; var end: Date? }
+    struct Watch: Equatable, Identifiable { var id = "", item = "", city = "", note = ""; var end: Date?; var driver = false }
     var seen: Date?
     var page = "", version = "", mode = "", waitLine = ""
     var whatsapp: Bool?
@@ -230,7 +230,7 @@ struct PcInfo: Equatable {
         let watch = status["watch"] as? [String: Any] ?? [:]
         let read: (Any?) -> [Watch] = { value in
             (value as? [[String: Any]] ?? []).enumerated().map { n, one in
-                Watch(id: "\(n)" + text(one["id"]), item: text(one["t"]), city: text(one["city"]), note: text(one["note"]), end: moment(one["end"], pcSkew))
+                Watch(id: "\(n)" + text(one["id"]), item: text(one["t"]), city: text(one["city"]), note: text(one["note"]), end: moment(one["end"], pcSkew), driver: number(one["asg"]) == 1)
             }.sorted { ($0.end ?? .distantPast) < ($1.end ?? .distantPast) }
         }
         acOff = read(watch["ac"]); reminders = read(watch["rem"])

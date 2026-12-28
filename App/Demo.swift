@@ -23,7 +23,7 @@ enum Demo {
             today["needs"] = [["id": "103", "kind": "bcg", "label": "#w-1000103-1", "city": "Lisbon", "what": "BC & Group", "why": "The group message was not sent", "again": true]] as [[String: Any]]
         }
         today["sw"] = ["acoff": true, "acon": true, "autobcg": true, "autofinal": true, "finaldctc": true, "latebk": false, "shiftstop": true]
-        today["set"] = ["mins": 30, "pace": 10, "msgs": 30]
+        today["set"] = ["mins": 30, "pace": 5, "msgs": 30]
         today["msgs"] = 4
         status["ta"] = today
         status["waVia"] = "pc"; status["waGrp"] = true; status["waPeople"] = "phone"; status["sugCity"] = true
