@@ -453,7 +453,7 @@ struct Need: Identifiable, Equatable {
                 if !demoing { try await Relay.call("/api/command", which.merging(["type": "set", "item": "ta", "key": undo ? "unskip" : "skip"]) { $1 }) }
                 journal.add("Sent to the PC: \(undo ? "undo the skip of" : "skip") \(what)")
                 try? await Task.sleep(for: .seconds(6))
-            } catch { notice = "\(undo ? "Not undone" : "Not skipped"): \(error.localizedDescription)" }
+            } catch { notice = "\(undo ? "Undo" : "Skip") \(what): \(error.localizedDescription)" } // without an answer it does not say that it failed
             skipping.remove(which)
         }
     }
