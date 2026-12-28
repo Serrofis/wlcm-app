@@ -16,7 +16,8 @@ enum Demo {
         var today: [String: Any] = ["on": automation, "here": true, "set": ["mins": 30], "line": "", "until": soon(21)]
         if automation {
             if ProcessInfo.processInfo.arguments.contains("-work") {
-                status["tp"] = ["now": ["key": "x", "phase": "work", "k": "bcg", "city": "Lisbon", "n": 2, "ids": ["103", "101"], "steps": ["EM", "A/C off", "BC", "Group", "A/C on"], "step": 2, "go": "BC", "goAt": now + 150000, "secs": 160] as [String: Any],
+                status["tp"] = ["skip": ["g": "g1", "t": "Porto: BC & Group", "at": now] as [String: Any], "now": ["key": "x", "sk": 1, "phase": "work", "k": "bcg", "city": "Lisbon", "n": 2, "ids": ["103", "101"], "steps": ["EM", "A/C off", "BC", "Group", "A/C on"], "step": 2, "go": "BC", "goAt": now + 150000, "secs": 160] as [String: Any],
+                                "mine": [["t": "Vienna: raise 10%", "p": "wait", "s": "waits for the CRM", "ids": ["106"], "sk": "m1"]] as [[String: Any]],
                                 "later": later(soon)] as [String: Any]
             } else { status["tp"] = ["later": later(soon), "stops": [["at": soon(21), "day": "today"]] as [[String: Any]]] as [String: Any] }
             today["needs"] = [["id": "103", "kind": "bcg", "label": "#w-1000103-1", "city": "Lisbon", "what": "BC & Group", "why": "The group message was not sent", "again": true]] as [[String: Any]]
@@ -37,7 +38,7 @@ enum Demo {
     }
 
     private static func later(_ soon: (Double) -> Double) -> [[String: Any]] {
-        [["at": soon(8), "t": "Johannesburg: autocancel"], ["at": soon(9), "t": "Tokyo: Final BC"], ["at": soon(9), "t": "Seville: Final BC"],
+        [["at": soon(8), "t": "Johannesburg: autocancel"], ["at": soon(9), "t": "Tokyo: Final BC", "sk": "108", "d": "today", "k": "final"], ["at": soon(9), "t": "Seville: Final BC", "sk": "120", "d": "today", "k": "final"],
          ["at": soon(10), "t": "Madrid: Final BC"], ["at": soon(15), "t": "Gran Canaria: Final BC"]]
     }
 

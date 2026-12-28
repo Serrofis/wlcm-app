@@ -308,6 +308,7 @@ struct AutomationBar: View {
     @EnvironmentObject private var w: Watcher
     @State private var asking: String? // start, stop, run
     @State private var sent: Date?
+    @State private var leaving: Plan.Mine? // your own action to skip: it has no Undo, so it asks
 
     private var auto: Auto? { w.autos[day.key] }
     private var waits: Bool { sent.map { Date().timeIntervalSince($0) < 8 } ?? false }
@@ -336,6 +337,11 @@ struct AutomationBar: View {
             } else if what == "endrun" { Button("Yes, stop") { go("stop", run: true) } } else { Button(what == "stop" ? "Yes, stop" : "Start") { go(what) } }
         } message: { what in
             Text(what == "start" ? auto?.what(day.key) ?? "" : what == "run" ? "It works on every city" + (day == .later ? ", BC without the group." : ".") : "It stops after the step it is doing.")
+        }
+        .background { // a second question needs a view of its own
+            Color.clear.confirmationDialog(leaving.map { "Skip your \($0.text)?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }), titleVisibility: .visible, presenting: leaving) { one in
+                Button("Yes, skip it") { w.skip(["mine": one.skip], one.text) }
+            } message: { _ in Text("Its group message is not sent if it has not gone out yet. A broadcast that already started is finished. This has no undo.") }
         }
     }
 
@@ -367,20 +373,35 @@ struct AutomationBar: View {
                     }
                     .animation(.snappy, value: dial.title).clipped()
                     Spacer(minLength: 0)
-                    Button(waits ? "…" : "Stop") { asking = "stop" }.font(.system(size: 14, weight: .bold)).foregroundStyle(Color.mint2).buttonStyle(.plain)
-                        .padding(.horizontal, 14).frame(height: 36).background(Color.mint2.opacity(0.1), in: Capsule()).overlay(Capsule().stroke(Color.mint2.opacity(0.5))).disabled(waits)
+                    VStack(spacing: 6) {
+                        Button(waits ? "…" : "Stop") { asking = "stop" }.font(.system(size: 14, weight: .bold)).foregroundStyle(Color.mint2).buttonStyle(.plain)
+                            .padding(.horizontal, 14).frame(height: 36).background(Color.mint2.opacity(0.1), in: Capsule()).overlay(Capsule().stroke(Color.mint2.opacity(0.5))).disabled(waits)
+                        if let now = plan.now, !now.skip.isEmpty { skip(["now": now.skip]) { w.skip(["now": now.skip], now.what) } }
+                    }
                 }
                 if let now = plan.now, now.names.count > 1, now.phase != "look" { StepLine(now: now).padding(.vertical, 2).transition(.opacity.combined(with: .move(edge: .top))) }
                 ForEach(Array((w.plan?.mine ?? []).prefix(3).enumerated()), id: \.offset) { one in
-                    Text(mine(one.element, time.date)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(one.element.done && one.element.bad ? Color.warm : .white)
+                    HStack(spacing: 8) {
+                        Text(mine(one.element, time.date)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(one.element.done && one.element.bad ? Color.warm : .white).frame(maxWidth: .infinity, alignment: .leading)
+                        if !one.element.skip.isEmpty { skip(["mine": one.element.skip]) { leaving = one.element } }
+                    }
+                }
+                if let gone = plan.skipped {
+                    HStack(spacing: 8) {
+                        Text("Skipped: " + gone.text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color.amber).frame(maxWidth: .infinity, alignment: .leading)
+                        skip(["g": gone.skip], "Undo") { w.skip(["g": gone.skip], gone.text, undo: true) }
+                    }
                 }
                 if !next.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: 7) {
                             ForEach(next.prefix(10)) { stop in
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(stop.at.map { (stop.about ? "~" : "") + clock($0) } ?? "Next").font(.system(size: 13, weight: .bold).monospacedDigit())
-                                    Text(stop.text).font(.system(size: 11)).foregroundStyle(stop.text.contains("autocancel") ? Color.amber : .soft)
+                                HStack(spacing: 9) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(stop.at.map { (stop.about ? "~" : "") + clock($0) } ?? "Next").font(.system(size: 13, weight: .bold).monospacedDigit())
+                                        Text(stop.text).font(.system(size: 11)).foregroundStyle(stop.text.contains("autocancel") ? Color.amber : .soft)
+                                    }
+                                    if !stop.skip.isEmpty { skip(stop.skip) { w.skip(stop.skip, stop.text) } }
                                 }
                                 .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
                                 .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: stop.text.contains("tops") ? [4, 3] : [])) }
@@ -395,6 +416,10 @@ struct AutomationBar: View {
             .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(LinearGradient(colors: [.mint2.opacity(0.55), .mint2.opacity(0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)))
             .animation(.snappy(duration: 0.45), value: next.map(\.text)).animation(.snappy, value: plan.now?.names)
         }
+    }
+    private func skip(_ which: [String: String], _ name: String = "Skip", _ press: @escaping () -> Void) -> some View {
+        Button(w.skipping.contains(which) ? "…" : name, action: press).font(.system(size: 12.5, weight: .bold)).foregroundStyle(Color.mint2).buttonStyle(.plain)
+            .padding(.horizontal, 11).frame(height: 30).background(Color.mint2.opacity(0.1), in: Capsule()).contentShape(Capsule()).disabled(w.skipping.contains(which))
     }
     private func mine(_ one: Plan.Mine, _ now: Date) -> String {
         "You" + (one.done ? (one.bad ? ", not done" : ", done") : "") + " · " + one.text + (one.wa.map { " · " + $0.say(now) } ?? (one.note.isEmpty ? "" : " · " + one.note))

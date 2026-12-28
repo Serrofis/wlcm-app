@@ -401,6 +401,7 @@ struct Need: Identifiable, Equatable {
 
     /// Pressed here, and the PC has not shown it yet
     @Published private(set) var lateSent: [String: Bool] = [:]
+    @Published var skipping: Set<[String: String]> = []
     @Published private(set) var wished: [String: String] = [:]
     @Published private(set) var settings = Settings()
     @Published private(set) var hubDone = "" // the warning answered here
@@ -440,6 +441,20 @@ struct Need: Identifiable, Equatable {
         Task {
             do { if !demoing { try await Relay.call("/api/command", command.merging(["type": "set"]) { $1 }) }; if key == "reload" { notice = "Sent to the PC: refresh the CRM" } else { try? await Task.sleep(for: .seconds(10)) } } catch { notice = "Not changed: \(error.localizedDescription)" }
             if wished[key] == value { wished[key] = nil }
+        }
+    }
+
+    /// Leaves out one action of the automation panel, or puts it back. "…" until the PC reports it, 6 s at most.
+    func skip(_ which: [String: String], _ what: String, undo: Bool = false) {
+        guard !skipping.contains(which) else { return }
+        skipping.insert(which)
+        Task {
+            do {
+                if !demoing { try await Relay.call("/api/command", which.merging(["type": "set", "item": "ta", "key": undo ? "unskip" : "skip"]) { $1 }) }
+                journal.add("Sent to the PC: \(undo ? "undo the skip of" : "skip") \(what)")
+                try? await Task.sleep(for: .seconds(6))
+            } catch { notice = "\(undo ? "Not undone" : "Not skipped"): \(error.localizedDescription)" }
+            skipping.remove(which)
         }
     }
 

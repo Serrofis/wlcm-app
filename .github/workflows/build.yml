@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-        part: [remove] # all: demo rows remove auto transfer watch work quickbar hub overview table shift settings cards people out widgets
+        part: [work, settings] # all: demo rows remove auto transfer watch work quickbar hub overview table shift settings cards people out widgets
     steps:
       - uses: actions/checkout@v4
       - name: Make the project

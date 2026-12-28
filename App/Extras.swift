@@ -106,7 +106,7 @@ struct Settings: Equatable {
     var today: [String: Bool] = [:], tomorrow: [String: Bool] = [:] // the automations' switches
     var minutes = 0, pace = 0, messages = 0, lastHour = 0
     var leftAlone: [String] = []
-    var groups = "", people = "", wholeCity: Bool?, refresh: Bool?
+    var groups = "", people = "", wholeCity: Bool?
     init() {}
     init(_ s: [String: Any]) {
         let ta = s["ta"] as? [String: Any] ?? [:], tn = s["tn"] as? [String: Any] ?? [:], set = ta["set"] as? [String: Any] ?? [:]
@@ -118,7 +118,6 @@ struct Settings: Equatable {
         if s["waVia"] != nil, let sends = (s["waGrp"] as? NSNumber)?.boolValue { groups = text(s["waVia"]) == "phone" ? "phone" : sends ? "auto" : "hand" }
         people = text(s["waPeople"])
         wholeCity = (s["sugCity"] as? NSNumber)?.boolValue
-        refresh = ((s["refresh"] as? [String: Any])?["on"] as? NSNumber)?.boolValue
     }
 }
 
@@ -163,7 +162,6 @@ struct SettingsList: View {
                 if let all = s.wholeCity { toggle("Suggested and Companies: the whole city", "sugcity", all, ["item": "sugcity"]) }
             }
             Section("CRM page") {
-                if let on = s.refresh { toggle("Refresh by itself", "refresh", on, ["item": "refresh"]) }
                 Button("Refresh the CRM on the PC now") { w.set("reload", "", ["item": "reload", "value": true]) }
             }
         }

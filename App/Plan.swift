@@ -80,13 +80,15 @@ struct Plan: Equatable {
         var seconds = 0.0
         var bad = false
         var wa: WhatsApp?
+        var skip = "" // its key, while it can still be skipped
     }
-    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false; var end = false }
-    struct Mine: Equatable { var text: String; var done: Bool; var bad: Bool; var note: String; var wa: WhatsApp?; var ids: [String] = [] }
+    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false; var end = false; var skip: [String: String] = [:] }
+    struct Mine: Equatable { var text: String; var done: Bool; var bad: Bool; var note: String; var wa: WhatsApp?; var ids: [String] = []; var skip = "" }
 
     var now: Now?
     var steps: [Stop] = [] // by the clock, autocancels and the end too
     var mine: [Mine] = []  // what you started yourself
+    var skipped: Mine?     // for a minute: what you skipped, with the key for Undo
 
     static let kinds = ["bcg": "BC & Group", "best": "Best drivers", "final": "Final BC", "acoff": "A/C off", "acon": "A/C back on"]
 
@@ -105,21 +107,27 @@ struct Plan: Equatable {
             out.seconds = number(n["secs"]) ?? 0
             out.bad = (n["bad"] as? NSNumber)?.boolValue ?? false
             out.wa = WhatsApp(n["wa"], skew: skew)
+            if d.keys.contains("skip"), number(n["sk"]) == 1 { out.skip = text(n["key"]) }
             now = out
         }
-        var all: [(at: Date?, text: String, about: Bool)] = []
+        var all: [(at: Date?, text: String, about: Bool, skip: [String: String])] = []
+        func skip(_ one: [String: Any]) -> [String: String] {
+            let id = text(one["sk"])
+            return d.keys.contains("skip") && !id.isEmpty ? ["day": text(one["d"]), "kind": text(one["k"]), "id": id] : [:]
+        }
         let after = Int(number(d["after"]) ?? 0)
-        for one in d["next"] as? [[String: Any]] ?? [] { let when = moment(one["at"], skew); all.append((when, text(one["t"]), when != nil)) }
-        for one in d["later"] as? [[String: Any]] ?? [] { all.append((moment(one["at"], skew), text(one["t"]), (one["about"] as? NSNumber)?.boolValue ?? false)) }
+        for one in d["next"] as? [[String: Any]] ?? [] { let when = moment(one["at"], skew); all.append((when, text(one["t"]), when != nil, skip(one))) }
+        for one in d["later"] as? [[String: Any]] ?? [] { all.append((moment(one["at"], skew), text(one["t"]), (one["about"] as? NSNumber)?.boolValue ?? false, skip(one))) }
         let ends = d["stops"] as? [[String: Any]] ?? []
         for one in ends {
             let word = ends.count > 1 ? (text(one["day"]) == "tomorrow" ? "Tomorrow stops" : "Today stops") : "Stops by itself"
-            all.append((moment(one["at"], skew), word + (after > 0 ? ", \(after) more after it" : ""), false))
+            all.append((moment(one["at"], skew), word + (after > 0 ? ", \(after) more after it" : ""), false, [:]))
         }
         all.sort { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }
-        steps = all.enumerated().map { Stop(id: $0.offset, at: $0.element.at, text: $0.element.text, about: $0.element.about) }
+        steps = all.enumerated().map { Stop(id: $0.offset, at: $0.element.at, text: $0.element.text, about: $0.element.about, skip: $0.element.skip) }
+        if let s = d["skip"] as? [String: Any], !text(s["g"]).isEmpty { skipped = Mine(text: text(s["t"]), done: true, bad: false, note: "", skip: text(s["g"])) }
         for one in d["mine"] as? [[String: Any]] ?? [] {
-            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew), ids: (one["ids"] as? [Any] ?? []).map { text($0) }))
+            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew), ids: (one["ids"] as? [Any] ?? []).map { text($0) }, skip: text(one["sk"])))
         }
     }
 
