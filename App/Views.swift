@@ -175,6 +175,7 @@ struct QuickbarView: View {
             if removing && !bare(action) { Button(raise.isEmpty ? "Yes, remove the note" : "Yes, remove the note and raise", role: .destructive) { send(action) } } else { Button("Yes, send") { send(action) } }
         } message: { action in Text(((removing && action == "apply" ? [] : [Act.what(action)]) + (bare(action) ? [] : picked)).joined(separator: "\n")) }
         .task { await read() }
+        .onChange(of: note) { if removing { raise = "" } } // no raise by surprise with it; here, because the list is not always on screen
     }
 
     private var buttons: some View {
@@ -222,13 +223,13 @@ struct QuickbarView: View {
                 TextField(raise == "__to__" ? "% of the original driver cost (0 = original)" : "New driver cost €", text: $amount)
                     .keyboardType(.decimalPad).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10))
             }
-            HStack { Text("Note"); Spacer(); Picker("Note", selection: $note) { ForEach(notes, id: \.self) { Text($0[1]).tag($0[0]) } }.onChange(of: note) { if removing { raise = "" } } } // no raise by surprise with it
+            HStack { Text("Note"); Spacer(); Picker("Note", selection: $note) { ForEach(notes, id: \.self) { Text($0[1]).tag($0[0]) } } }
             if removing { Text("Last note: “\(last)”. Press Apply to remove it.").font(.footnote).foregroundStyle(Color.amber) }
             if note == "__custom__" { TextField("Custom note…", text: $custom).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10)) }
         }
     }
 
-    private var question: String { ask.map { "\(Act.name($0)) for \(w.row(id)?.city ?? "")?" } ?? "" }
+    private var question: String { ask.map { "\(removing && $0 == "apply" ? "Remove the last note" : Act.name($0)) for \(w.row(id)?.city ?? "")?" } ?? "" }
 
     private var picked: [String] {
         var out: [String] = []
