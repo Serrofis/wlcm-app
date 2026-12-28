@@ -128,6 +128,7 @@ struct TransfersView: View {
                 }
                 .padding(.horizontal, wide ? 0 : 12).padding(.vertical, 10)
             }
+            .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("-rows") ? .bottom : .top) // -rows: for the test pictures
             .scrollDismissesKeyboard(.interactively)
             .frame(width: wide ? listWidth : nil)
             if wide { pane.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.vertical, 10) }
@@ -469,7 +470,7 @@ struct ActivityPanel: View {
 
 // MARK: one row, in the current app's columns
 
-private let slots: [(name: String, width: CGFloat)] = [("Part.", 52), ("TBO", 54), ("A/C", 50), ("Tags", 62), ("Price", 66), ("Raise", 54), ("Time", 42), ("Car", 58), ("P/D", 32), ("Loc", 24)]
+private let slots: [(name: String, width: CGFloat)] = [("Part.", 52), ("TBO", 54), ("A/C", 50), ("Tags", 62), ("Price", 76), ("Raise", 54), ("Time", 42), ("Car", 58), ("P/D", 34), ("Loc", 24)]
 
 struct TableHead: View {
     var body: some View {
@@ -559,12 +560,12 @@ struct RowView: View {
     }
     private var car: some View { Text(row.car.isEmpty ? " " : row.car).font(.system(size: 12.5)).foregroundStyle(Color.soft).lineLimit(1).minimumScaleFactor(0.8) }
     private var price: some View {
-        Text("\(Text(row.tc + (row.dc.isEmpty ? "" : "·")).foregroundStyle(Color(hex: 0xD4D4D8)))\(Text(row.dc).bold().foregroundStyle(row.dcColor ?? .white))").font(.system(size: 12.5).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.75)
+        Text("\(Text(row.tc + (row.dc.isEmpty ? "" : "·")).foregroundStyle(Color(hex: 0xD4D4D8)))\(Text(row.dc).bold().foregroundStyle(row.dcColor ?? .white))").font(.system(size: 12.5).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
     }
     private var time: some View { Text(row.time).font(.system(size: 13).monospacedDigit()).lineLimit(1) }
     @ViewBuilder private var side: some View {
         if !row.side.isEmpty {
-            Text(row.side).font(.system(size: 10.5, weight: .bold)).foregroundStyle(row.side == "D" ? Color(hex: 0xD8C29F) : Color(hex: 0xA9D6C7)).padding(.horizontal, 5).padding(.vertical, 1)
+            Text(row.side).font(.system(size: 10.5, weight: .bold)).lineLimit(1).fixedSize().foregroundStyle(row.side == "D" ? Color(hex: 0xD8C29F) : Color(hex: 0xA9D6C7)).padding(.horizontal, 5).padding(.vertical, 1)
                 .background(Color.raised, in: RoundedRectangle(cornerRadius: 4)).overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.edge))
         }
     }

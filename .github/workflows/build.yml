@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-        part: [demo, table] # all: demo auto transfer watch work quickbar hub overview table shift settings cards people out widgets
+        part: [rows, table] # all: demo rows auto transfer watch work quickbar hub overview table shift settings cards people out widgets
     steps:
       - uses: actions/checkout@v4
       - name: Make the project
@@ -82,7 +82,7 @@ jobs:
           for s in ${{ matrix.part }}; do
             xcrun simctl launch --terminate-running-process "$ID" com.serrofis.wlcm "-$s" > /dev/null
             P="pictures/${{ matrix.device }}-$s.png"
-            for i in $(seq 1 24); do sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null 2>&1; Z=$(stat -f%z "$P"); [ "$Z" -gt 150000 ] && [ "$Z" -lt 3000000 ] && break; done
+            for i in $(seq 1 24); do sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null 2>&1; Z=$(stat -f%z "$P"); [ "$Z" -gt 150000 ] && [ "$Z" -lt 2500000 ] && break; done
             sleep 5; xcrun simctl io "$ID" screenshot "$P" > /dev/null; echo "$s after $i, $(stat -f%z "$P")"
           done
           xcrun simctl spawn "$ID" log show --last 3m --predicate 'process == "Wlcm"' --style compact 2>/dev/null | grep -iE "fatal|crash" | head -5 || true
