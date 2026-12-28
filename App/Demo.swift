@@ -107,7 +107,7 @@ enum Demo {
 
     static func card(_ id: String) -> [String: Any] {
         let now = Date().timeIntervalSince1970 * 1000
-        let quick: [String: Any] = ["raise": [["", "No raise"], ["10", "+10%"], ["__to__", "Raise to %…"], ["__amount__", "New driver cost…"]], "notes": [["", "No note"], ["em", "em"], ["__custom__", "Custom note…"]],
+        let quick: [String: Any] = ["raise": [["", "No raise"], ["10", "+10%"], ["__to__", "Raise to %…"], ["__amount__", "New driver cost…"]], "notes": [["", "No note"], ["em", "em"], ["__custom__", "Custom note…"], ["__removelast__", "Remove the last note"]], "ln": "sent to BC and Group",
                                     "msgs": ["Hello, are you available for this transfer?"], "det": "Vienna, 27 Dec 18:50, Sedan", "dc": 48.4, "pv": ["10": 53.2], "sr": "10", "srOn": 1]
         let page: [String: Any] = [
             "city": "Vienna", "from": "Vienna International Airport (VIE), 1300 Schwechat", "to": "Hotel Example, Ringstrasse 1", "when": "27 Dec 18:50", "tc": 60, "dc": 48.4, "up": 10,

@@ -248,13 +248,14 @@ struct Need: Identifiable, Equatable {
 
     /// Sends one button to the PC. Returns what went wrong, or nil. The same button twice within a minute goes out once.
     func send(_ action: String, _ item: String, _ city: String, raise: String = "", note: String = "", custom: String = "") async -> String? {
-        let key = item + "|" + action
+        let removes = note == "__removelast__"
+        let key = item + "|" + action + (removes ? "|" + custom : "") // removing a note right after an Apply is another press
         if let at = pressed[key], Date().timeIntervalSince(at) < 60 { return nil }
         pressed[key] = Date()
         do {
             try await Relay.send(action, item, raise: raise, note: note, custom: custom)
             journal.add("Sent to the PC: \(Act.name(action)) \(city)")
-            if !item.isEmpty {
+            if !item.isEmpty, !removes {
                 Alerts.drop(item)
                 quiet(key, 600) // no tag after 10 minutes: it needs you again
                 if ["bc", "final", "apply"].contains(action) { quiet(item + "|bcg", 600) }

@@ -39,9 +39,9 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-widgets") { WidgetsPicture() } else if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
                 if args.contains(where: demo.contains) { w.demo() }
-                if args.contains("-quickbar") || args.contains("-hub") || args.contains("-people") { w.target = "106" }
+                if args.contains("-quickbar") || args.contains("-hub") || args.contains("-remove") || args.contains("-people") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
             }
         }
@@ -150,6 +150,9 @@ struct QuickbarView: View {
     @State private var raise = ""
     @State private var note = ""
     @State private var custom = ""
+    @State private var last = "" // the last task note, for "Remove the last note"
+    private static let remove = "__removelast__"
+    private var removing: Bool { note == Self.remove }
     @State private var amount = ""
     @State private var reading: String? = "Reading the raises and notes from the PC…"
     @State private var ask: String?
@@ -169,8 +172,8 @@ struct QuickbarView: View {
         }
         .preferredColorScheme(.dark)
         .confirmationDialog(question, isPresented: Binding(get: { ask != nil }, set: { if !$0 { ask = nil } }), titleVisibility: .visible, presenting: ask) { action in
-            Button("Yes, send") { send(action) }
-        } message: { action in Text(([Act.what(action)] + (bare(action) ? [] : picked)).joined(separator: "\n")) }
+            if removing && !bare(action) { Button(raise.isEmpty ? "Yes, remove the note" : "Yes, remove the note and raise", role: .destructive) { send(action) } } else { Button("Yes, send") { send(action) } }
+        } message: { action in Text(((removing && action == "apply" ? [] : [Act.what(action)]) + (bare(action) ? [] : picked)).joined(separator: "\n")) }
         .task { await read() }
     }
 
@@ -219,7 +222,8 @@ struct QuickbarView: View {
                 TextField(raise == "__to__" ? "% of the original driver cost (0 = original)" : "New driver cost €", text: $amount)
                     .keyboardType(.decimalPad).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10))
             }
-            HStack { Text("Note"); Spacer(); Picker("Note", selection: $note) { ForEach(notes, id: \.self) { Text($0[1]).tag($0[0]) } } }
+            HStack { Text("Note"); Spacer(); Picker("Note", selection: $note) { ForEach(notes, id: \.self) { Text($0[1]).tag($0[0]) } }.onChange(of: note) { if removing { raise = "" } } } // no raise by surprise with it
+            if removing { Text("Last note: “\(last)”. Press Apply to remove it.").font(.footnote).foregroundStyle(Color.amber) }
             if note == "__custom__" { TextField("Custom note…", text: $custom).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10)) }
         }
     }
@@ -230,7 +234,7 @@ struct QuickbarView: View {
         var out: [String] = []
         if !raise.isEmpty { out.append(raise == "__amount__" ? "Raise: driver cost to \(amount)€" : raise == "__to__" ? "Raise: set to +\(amount)% of the original driver cost (can lower)" : "Raise: " + (raises.first { $0[0] == raise }?[1] ?? raise)) }
         let words = note == "__custom__" ? custom : note
-        if !words.isEmpty { out.append("Note: " + words) }
+        if removing { out.insert("Removes the last note for good, whoever wrote it: “\(last)”", at: 0) } else if !words.isEmpty { out.append("Note: " + words) }
         return out
     }
 
@@ -238,6 +242,7 @@ struct QuickbarView: View {
         Button(Act.name(action)) {
             error = nil
             if !bare(action) && note == "__custom__" && custom.trimmingCharacters(in: .whitespaces).isEmpty { error = "Type the custom note first."; return }
+            if !bare(action) && removing && action != "apply" { error = "Removing the note works with Apply only."; return }
             if !bare(action) && raiseValue == nil { error = raise == "__to__" ? "Type the % to set first (0-100)." : "Type the new driver cost first."; return }
             ask = action
         }
@@ -261,9 +266,9 @@ struct QuickbarView: View {
         let city = w.row(id)?.city ?? "", bare = bare(action)
         busy = true
         Task {
-            error = await w.send(action, id, city, raise: bare ? "" : raiseValue ?? "", note: bare ? "" : note, custom: bare ? "" : custom)
+            error = await w.send(action, id, city, raise: bare ? "" : raiseValue ?? "", note: bare ? "" : note, custom: bare ? "" : removing ? last : custom)
             busy = false
-            if error == nil { left(Act.name(action), city) }
+            if error == nil { left(removing && !bare ? "remove the last note" : Act.name(action), city) }
         }
     }
 
@@ -274,7 +279,8 @@ struct QuickbarView: View {
             guard let quick = card["quick"] as? [String: Any] else { reading = "The PC has no Quickbar for this transfer: assigned, cancelled, or it left the list."; return }
             let pairs: (Any?) -> [[String]] = { ($0 as? [[Any]] ?? []).map { [text($0.first), $0.count > 1 ? text($0[1]) : ""] } }
             raises = pairs(quick["raise"])
-            notes = pairs(quick["notes"])
+            last = text(quick["ln"])
+            notes = pairs(quick["notes"]).filter { $0[0] != Self.remove || !last.isEmpty } // the PC checks this text again before it removes the note
             cost = number(quick["dc"])
             details = text(quick["det"])
             messages = details.isEmpty ? [] : (quick["msgs"] as? [Any] ?? []).map { text($0) }.filter { !$0.isEmpty }
@@ -284,6 +290,9 @@ struct QuickbarView: View {
             let suggested = text(quick["sr"])
             if number(quick["srOn"]) == 1, raises.contains(where: { $0[0] == suggested }) { raise = suggested }
             reading = nil
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-remove") { note = Self.remove; try? await Task.sleep(for: .seconds(2)); ask = "apply" }
+            #endif
         } catch is CancellationError {} catch { reading = "Could not read the raises: \(error.localizedDescription) The buttons work without a raise or note." }
     }
 
