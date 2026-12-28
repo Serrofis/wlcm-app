@@ -106,10 +106,13 @@ enum Demo {
     static let route: [String: Any] = ["state": "ready", "a": ["lon": 16.5697, "lat": 48.1103, "how": "place"] as [String: Any], "b": ["lon": 16.3690, "lat": 48.2030, "how": "street"] as [String: Any],
                                        "line": [[16.5697, 48.1103], [16.49, 48.142], [16.43, 48.175], [16.40, 48.19], [16.3690, 48.2030]], "km": 19.4, "min": 24]
 
+    static let hits: [[String: Any]] = [
+        ["id": "106", "l": "#w-1000106-1", "c": "Vienna", "t": "18:50", "p": "Airbnb", "w": ["traveller"]], ["id": "390", "l": "#w-1000390-1", "c": "Santa Cruz de Tenerife", "t": "09:15", "p": "Booking.com", "w": ["driver", "city"]]]
+
     static func card(_ id: String) -> [String: Any] {
         let now = Date().timeIntervalSince1970 * 1000
         let quick: [String: Any] = ["raise": [["", "No raise"], ["10", "+10%"], ["__to__", "Raise to %…"], ["__amount__", "New driver cost…"]], "notes": [["", "No note"], ["em", "em"], ["__custom__", "Custom note…"], ["__removelast__", "Remove the last note"]], "ln": "sent to BC and Group",
-                                    "msgs": ["Hello, are you available for this transfer?"], "det": "Vienna, 27 Dec 18:50, Sedan", "dc": 48.4, "pv": ["10": 53.2], "sr": "10", "srOn": 1]
+                                    "msgs": ["Hello, are you available for this transfer?"], "det": "Vienna, 27 Dec 18:50, Sedan", "dc": 48.4, "pv": ["10": 48.4], "lv": 10, "sr": "10", "srOn": 1]
         let page: [String: Any] = [
             "city": "Vienna", "from": "Vienna International Airport (VIE), 1300 Schwechat", "to": "Hotel Example, Ringstrasse 1", "when": "27 Dec 18:50", "tc": 60, "dc": 48.4, "up": 10,
             "pax": 2, "bags": 3, "seats": "1 child seat", "car": "Sedan", "partner": "Airbnb",

@@ -39,7 +39,7 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-widgets") { WidgetsPicture() } else if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-find", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
                 if args.contains(where: demo.contains) { w.demo() }
                 if args.contains("-quickbar") || args.contains("-hub") || args.contains("-remove") || args.contains("-people") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
@@ -145,7 +145,8 @@ struct QuickbarView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var raises: [[String]] = []
     @State private var notes: [[String]] = []
-    @State private var costs: [String: Double] = [:]
+    @State private var costs: [String: Double] = [:] // the driver cost after each raise
+    @State private var level: Double? // how far it is raised already, in %
     @State private var cost: Double?
     @State private var raise = ""
     @State private var note = ""
@@ -218,7 +219,7 @@ struct QuickbarView: View {
     @ViewBuilder private var choices: some View {
         Panel {
             HStack { Text("Raise"); Spacer(); Picker("Raise", selection: $raise) { ForEach(raises, id: \.self) { Text($0[1]).tag($0[0]) } } }
-            if let next = costs[raise], let cost, !raise.isEmpty { Text("Driver cost \(cost.formatted())€, then \(next.formatted())€").font(.footnote).foregroundStyle(Color.amber) }
+            if let line = costLine { Text(line).font(.footnote).foregroundStyle(Color.amber) }
             if raise == "__amount__" || raise == "__to__" {
                 TextField(raise == "__to__" ? "% of the original driver cost (0 = original)" : "New driver cost €", text: $amount)
                     .keyboardType(.decimalPad).padding(10).background(Color.raised, in: RoundedRectangle(cornerRadius: 10))
@@ -229,11 +230,17 @@ struct QuickbarView: View {
         }
     }
 
+    private var costLine: String? {
+        guard !raise.isEmpty, let next = costs[raise], let cost else { return nil }
+        if next <= cost { return "Already at \(level.map { "+\($0.formatted(.number.precision(.fractionLength(0...1))))%" } ?? "that raise"), stays at \(cost.formatted())€" }
+        return "Driver cost \(cost.formatted())€, then \(next.formatted())€"
+    }
+
     private var question: String { ask.map { "\(removing && $0 == "apply" ? "Remove the last note" : Act.name($0)) for \(w.row(id)?.city ?? "")?" } ?? "" }
 
     private var picked: [String] {
         var out: [String] = []
-        if !raise.isEmpty { out.append(raise == "__amount__" ? "Raise: driver cost to \(amount)€" : raise == "__to__" ? "Raise: set to +\(amount)% of the original driver cost (can lower)" : "Raise: " + (raises.first { $0[0] == raise }?[1] ?? raise)) }
+        if !raise.isEmpty { out.append(raise == "__amount__" ? "Raise: driver cost to \(amount)€" : raise == "__to__" ? "Raise: set to +\(amount)% of the original driver cost (can lower)" : "Raise: " + (raises.first { $0[0] == raise }?[1] ?? raise)); if let costLine { out.append(costLine) } }
         let words = note == "__custom__" ? custom : note
         if removing { out.insert("Removes the last note for good, whoever wrote it: “\(last)”", at: 0) } else if !words.isEmpty { out.append("Note: " + words) }
         return out
@@ -286,6 +293,7 @@ struct QuickbarView: View {
             details = text(quick["det"])
             messages = details.isEmpty ? [] : (quick["msgs"] as? [Any] ?? []).map { text($0) }.filter { !$0.isEmpty }
             costs = (quick["pv"] as? [String: Any] ?? [:]).compactMapValues(number)
+            level = number(quick["lv"])
             raise = raises.first?[0] ?? ""
             note = notes.first?[0] ?? ""
             let suggested = text(quick["sr"])

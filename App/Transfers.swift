@@ -9,7 +9,7 @@ enum Day: String, CaseIterable {
 
 struct MainView: View {
     @EnvironmentObject private var w: Watcher
-    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : ProcessInfo.processInfo.arguments.contains("-overview") ? 3 : 0
+    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : ProcessInfo.processInfo.arguments.contains("-find") ? 1 : ProcessInfo.processInfo.arguments.contains("-overview") ? 3 : 0
     @State private var testing = ProcessInfo.processInfo.arguments.contains("-settings")
 
     /// One sheet at a time: the Quickbar goes over the transfer it came from, and back to it
@@ -875,11 +875,28 @@ struct HistoryView: View {
     @State private var cancelled: [[String: Any]] = []
     @State private var state = "Reading the history…"
     @State private var all = false
+    @State private var words = ""
+    @State private var asked = 0 // goes up with each search
+    @State private var answered = 0
+    @State private var searching = false
+    @State private var hits: [[String: Any]]? // nil: no search on screen
+    @State private var trouble = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
-                if !state.isEmpty { Text(state).foregroundStyle(Color.soft) } else {
+                HStack(spacing: 8) {
+                    TextField("Traveller, driver, city or order", text: $words).autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).onSubmit { asked += 1 }
+                        .onChange(of: words) { if words.isEmpty { asked = 0; hits = nil; trouble = "" } }
+                        .padding(12).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
+                    if !words.isEmpty { Button("Clear") { words = "" }.foregroundStyle(Color(hex: 0x52C2FF)) }
+                }
+                if searching { HStack(spacing: 8) { ProgressView(); Text(hits?.isEmpty == false ? "The PC is still reading names…" : "Searching…").foregroundStyle(Color.soft) } }
+                if !trouble.isEmpty { Text(trouble).foregroundStyle(Color.warm) }
+                if let hits {
+                    if hits.isEmpty, !searching, trouble.isEmpty { Text("Nothing found.").foregroundStyle(Color.soft) }
+                    ForEach(Array(hits.enumerated()), id: \.offset) { hit($0.element) }
+                } else if !state.isEmpty { Text(state).foregroundStyle(Color.soft) } else {
                     Text("Opened on the PC").font(.headline)
                     if opened.isEmpty { Text("No transfer opened yet.").foregroundStyle(Color.soft) }
                     ForEach(Array(opened.prefix(all ? 150 : 25).enumerated()), id: \.offset) { item($0.element, "") }
@@ -897,6 +914,64 @@ struct HistoryView: View {
                 try? await Task.sleep(for: .seconds(10))
             }
         }
+        .task(id: asked) { await find() }
+        #if DEBUG
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-find") { words = "Smith"; asked = 1 } }
+        #endif
+    }
+
+    /// The PC searches; the answer comes with /api/thist under this search's own key. What was typed is not kept anywhere here.
+    private func find() async {
+        let q = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard asked > 0 else { searching = false; answered = 0; return }
+        guard asked != answered else { return } // back on this page: the answer is still there
+        guard q.count >= 2 else { trouble = "Type at least 2 letters."; return }
+        hits = []; trouble = ""; searching = true
+        #if DEBUG
+        if w.demoing { hits = Demo.hits; return }
+        #endif
+        let key = String(UUID().uuidString.lowercased().filter { $0 != "-" }.prefix(12))
+        do {
+            try await Relay.call("/api/command", ["type": "histfind", "q": String(q.prefix(80)), "k": key])
+            var missed = 0, reading = true
+            for _ in 0..<60 { // 2 minutes at most
+                try await Task.sleep(for: .seconds(2))
+                do {
+                    guard let got = try await Relay.call("/api/thist")["find"] as? [String: Any], text(got["k"]) == key else { continue }
+                    try Task.checkCancellation()
+                    hits = got["hits"] as? [[String: Any]] ?? []
+                    trouble = text(got["bad"])
+                    reading = (got["reading"] as? NSNumber)?.boolValue ?? false
+                    if !reading || !trouble.isEmpty { reading = false; break }
+                } catch { try Task.checkCancellation(); missed += 1; if missed > 3 { throw error } }
+            }
+            if reading { trouble = "The PC has not finished this search. It needs wlcm 1.8.145 and an open CRM page." }
+        } catch {
+            if Task.isCancelled { return } // a newer search is on
+            trouble = error.localizedDescription
+        }
+        answered = asked; searching = false
+    }
+
+    private func hit(_ one: [String: Any]) -> some View {
+        let id = text(one["id"]), row = w.row(id), why = (one["w"] as? [Any] ?? []).map { text($0) }.joined(separator: ", ")
+        return Button { if row != nil { tab = 0; w.open = id } else { openURL(crm(id)) } } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(text(one["c"])).fontWeight(.bold)
+                    Spacer(minLength: 4)
+                    Text(text(one["t"])).monospacedDigit()
+                }
+                HStack(spacing: 8) {
+                    Text([text(one["l"]), text(one["p"])].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Spacer(minLength: 4)
+                    Text(why).foregroundStyle(Color.mint2)
+                }
+                .font(.system(size: 12.5)).foregroundStyle(Color.soft)
+            }
+            .font(.system(size: 14)).lineLimit(1).padding(11).background(Color.panel, in: RoundedRectangle(cornerRadius: 11)).overlay(RoundedRectangle(cornerRadius: 11).stroke(Color.edge)).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func read() async {
