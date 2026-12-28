@@ -49,7 +49,7 @@ enum Demo {
             row["tg"] = [tag]
             row["n"] = tag[1] == "no-tag" ? 1 : 0
             row["lo"] = [place]
-            row["pd"] = [side == "pu" ? "PICKUP" : "DROP-OFF", side]
+            if !side.isEmpty { row["pd"] = [side == "pu" ? "PICKUP" : "DROP-OFF", side] }
             if partner == "Booking.com" { row["bk"] = [122, "", Date().timeIntervalSince1970 * 1000 + Double(minutes - 122) * 60000, 1, ""] as [Any] }
             if let ac { row["a"] = ac }
             if let raise { row["rz"] = [raise]; row["pk"] = color }
@@ -64,6 +64,9 @@ enum Demo {
         add("106", "Vienna", "Airbnb", "Sedan", 399, "18:50", "60 • 48.4", tag: ["bc & g", "bc"], raise: ["+10%", "10"], color: "#e0b92e", worked: 1, off: 75)
         add("107", "Puerto Vallarta", "", "Sedan", 455, "13:00", "129 • 98.5", ac: 215, tag: ["sugg", "suggested"], raise: ["+21%", "20"], color: "#ffb347")
         add("108", "Tokyo", "Expedia", "Sedan", 470, "02:10", "88 • 71", ac: 230, tag: ["final bc", "final"], place: ["x", "Train / station"], worked: 1)
+        // the awkward ones for the columns: long texts and empty cells
+        add("109", "Palma de Mallorca", "Holiday Taxis", "Minibus", 760, "03:45", "1240 • 1101.25", ac: 725, tag: ["bc & g", "bc"], raise: ["+12.5%", "10"], color: "#e0b92e", side: "both", place: ["x", "Airport port"], worked: 1)
+        add("110", "Oslo", "", "", 800, "04:25", "55", side: "", place: ["x", ""])
         add("201", "Seville", "Airbnb", "Sedan", 1500, "11:20", "52 • 40", day: "tomorrow")
         return ["ok": true, "list": ["at": Date().timeIntervalSince1970 * 1000, "rows": rows, "vol": ["v": 164, "c": 153, "l": 3, "p": 8]] as [String: Any]]
     }

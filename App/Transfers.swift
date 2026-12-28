@@ -254,7 +254,7 @@ struct TransfersView: View {
             LazyVStack(spacing: 6) {
                 if table { TableHead() }
                 ForEach(shown) { row in
-                    RowView(row: row, table: table, chosen: wide && w.open == row.id, job: w.plan?.job(row.id), back: { back = row })
+                    RowView(row: row, table: table, roomy: listWidth >= 500, chosen: wide && w.open == row.id, job: w.plan?.job(row.id), back: { back = row })
                         .onTapGesture { w.open = row.id }
                         .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .scale(scale: 0.96).combined(with: .opacity)))
                 }
@@ -469,7 +469,7 @@ struct ActivityPanel: View {
 
 // MARK: one row, in the current app's columns
 
-private let slots: [(name: String, width: CGFloat)] = [("Part.", 52), ("TBO", 54), ("A/C", 50), ("Tags", 62), ("Price", 66), ("Raise", 54), ("Time", 42), ("Car", 58), ("P/D", 28), ("Loc", 24)]
+private let slots: [(name: String, width: CGFloat)] = [("Part.", 52), ("TBO", 54), ("A/C", 50), ("Tags", 62), ("Price", 66), ("Raise", 54), ("Time", 42), ("Car", 58), ("P/D", 32), ("Loc", 24)]
 
 struct TableHead: View {
     var body: some View {
@@ -484,6 +484,7 @@ struct TableHead: View {
 struct RowView: View {
     let row: Row
     var table = false
+    var roomy = false // two lines, on the iPad
     var chosen = false
     var job: Plan.Job?
     var back: (() -> Void)?
@@ -520,15 +521,24 @@ struct RowView: View {
                 cell(9) { places }
             }
         } else {
-            HStack(spacing: 5) {
-                VStack(alignment: .leading, spacing: 5) { city.lineLimit(2).minimumScaleFactor(0.85); tags(row.chips) }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 5) { partner; tags(Array(row.raises.prefix(1))) }.frame(width: 48, alignment: .leading)
-                VStack(alignment: .leading, spacing: 5) { car; price }.frame(width: 60, alignment: .leading)
-                VStack(spacing: 5) { side; ac }.frame(width: 36)
-                VStack(alignment: .trailing, spacing: 5) { time; places }.frame(width: 38, alignment: .trailing)
-                tbo.frame(width: 50).frame(minHeight: 40, maxHeight: .infinity).background(tboFill, in: RoundedRectangle(cornerRadius: 9))
+            // two lines on one grid: the same width and height in every row, also where a cell is empty
+            HStack(alignment: .top, spacing: roomy ? 8 : 5) {
+                VStack(alignment: .leading, spacing: 4) { city.lineLimit(2).minimumScaleFactor(0.85).frame(minHeight: 20); tags(row.chips).frame(minHeight: 20) }.frame(maxWidth: .infinity, alignment: .leading)
+                pair(roomy ? 60 : 48, .leading) { partner } _: { tags(Array(row.raises.prefix(1))) }
+                pair(roomy ? 74 : 60, .leading) { car } _: { price }
+                pair(roomy ? 48 : 44, .trailing) { side } _: { ac }
+                pair(38, .trailing) { time } _: { places }
+                tbo.frame(width: 50, height: 44).background(tboFill, in: RoundedRectangle(cornerRadius: 9))
             }
             .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// One column of the two-line row
+    private func pair(_ width: CGFloat, _ side: Alignment, @ViewBuilder _ top: () -> some View, @ViewBuilder _ bottom: () -> some View) -> some View {
+        VStack(spacing: 4) {
+            ZStack(alignment: side) { Color.clear; top() }.frame(width: width, height: 20)
+            ZStack(alignment: side) { Color.clear; bottom() }.frame(width: width, height: 20)
         }
     }
 
