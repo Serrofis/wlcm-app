@@ -11,7 +11,7 @@ enum Demo {
             "refresh": ["on": true, "next": now + 11000] as [String: Any],
             "watch": ["ac": [["id": "a", "t": "104", "city": "Santa Cruz de Tenerife", "end": soon(42)], ["id": "b", "t": "106", "city": "Vienna", "end": soon(75)]] as [[String: Any]],
                       "rem": [["id": "c", "t": "105", "city": "Paris", "note": "Call the company back", "end": soon(18)]] as [[String: Any]]] as [String: Any],
-            "tn": ["on": false, "here": true, "set": ["mins": 30], "line": ""] as [String: Any]
+            "tn": ["on": automation, "here": true, "set": ["mins": 30], "line": "", "until": soon(26)] as [String: Any]
         ]
         var today: [String: Any] = ["on": automation, "here": true, "set": ["mins": 30], "line": "", "until": soon(21)]
         if automation {
@@ -38,8 +38,8 @@ enum Demo {
     }
 
     private static func later(_ soon: (Double) -> Double) -> [[String: Any]] {
-        [["at": soon(8), "t": "Johannesburg: autocancel"], ["at": soon(9), "t": "Tokyo: Final BC", "sk": "108", "d": "today", "k": "final"], ["at": soon(9), "t": "Seville: Final BC", "sk": "120", "d": "today", "k": "final"],
-         ["at": soon(10), "t": "Madrid: Final BC"], ["at": soon(15), "t": "Gran Canaria: Final BC"]]
+        [["at": soon(8), "t": "Johannesburg: autocancel", "k": "cancel", "l": ["#w-1000102-1"]], ["at": soon(9), "t": "Tokyo: Final BC", "sk": "108", "d": "today", "k": "final"], ["at": soon(9), "t": "Seville: Final BC", "sk": "120", "d": "today", "k": "final"],
+         ["at": soon(10), "t": "Madrid: A/C off", "k": "acoff"], ["at": soon(12), "t": "Tomorrow Seville: BC & Group", "k": "bcg", "sk": "201", "d": "tomorrow"], ["at": soon(14), "t": "Vienna: A/C back on", "k": "acon"], ["at": soon(15), "t": "Tomorrow Porto: Best drivers", "k": "best"]]
     }
 
     static func list() -> [String: Any] {
@@ -100,6 +100,30 @@ enum Demo {
             "crm": ["1": hours([here + 2: 1, here + 3: 2, here + 4: 1], shut: [3, 4, min(23, here + 6)]), "2": hours([here + 2: 1], shut: [])] as [String: Any],
             "blocks": [[String: Any]](), "em": [["city": "1", "cm": "Manager", "eff": "Colleague"]],
             "events": [["city": "1", "name": "City marathon", "from": day, "to": day, "gravity": "High", "type": "Sports", "supply": -30] as [String: Any]]
+        ]
+    }
+
+    /// Made-up events in real cities, to try the globe
+    static var world: [String: Any] {
+        let ms = Date().timeIntervalSince1970 * 1000, format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyy-MM-dd"
+        let today = format.string(from: Date()), tomorrow = format.string(from: Date().addingTimeInterval(86400))
+        func city(_ id: String, _ name: String, _ lat: Double, _ lon: Double, _ rides: Int, _ level: String = "", checked: Bool = true, wind: Double = 6) -> [String: Any] {
+            ["id": id, "n": name, "cc": "XX", "la": lat, "lo": lon, "t": [rides, rides * 4 / 5], "u": [rides / 40, 0], "lv": level, "ck": checked && rides > 0 ? ms - 7_200_000 : 0, "wx": [[today, wind, 2, 0], [tomorrow, 5, 0.4, 0]] as [[Any]]]
+        }
+        func event(_ i: Int, _ cities: [String], _ red: Bool, _ kind: String, _ name: String, _ what: String, _ rides: Int, _ open: Int) -> [String: Any] {
+            ["i": i, "c": cities, "lv": red ? "red" : "amber", "k": kind, "n": name, "from": today, "to": today, "a": "15:00", "z": "21:00", "where": "Example Square", "what": what, "url": "https://example.com/news", "src": "Example News",
+             "q": cities.map { [$0, [rides / cities.count - open, open, 15, 21], NSNull()] as [Any] }, "tr": rides, "said": i == 1 ? ms - 9_000_000 : 0]
+        }
+        return [
+            "now": ms, "today": today, "at": ms - 20_000_000, "re": ms - 7_200_000, "day": today, "fresh": true, "busy": false, "done": 39, "of": 39, "err": "",
+            "cities": [city("9001", "Rome", 41.9, 12.5, 120, "red"), city("9002", "Lisbon", 38.7, -9.1, 90, "red"), city("9003", "Cairo", 30, 31.2, 40, "red"), city("9004", "Paris", 48.9, 2.4, 160, "amber"), city("9005", "Athens", 38, 23.7, 110),
+                       city("9006", "Vienna", 48.2, 16.4, 60), city("9007", "London", 51.5, -0.1, 140), city("9008", "Madrid", 40.4, -3.7, 80), city("9009", "Istanbul", 41, 29, 70, wind: 19), city("9010", "Oslo", 59.9, 10.8, 12, checked: false),
+                       city("9011", "Marrakech", 31.6, -8, 50), city("9012", "New York", 40.7, -74, 100, "red"), city("9013", "Tokyo", 35.7, 139.7, 60), city("9014", "Warsaw", 52.2, 21, 0), city("9015", "Prague", 50.1, 14.4, 55), city("9016", "Dubai", 25.2, 55.3, 45)],
+            "ev": [event(0, ["9001"], true, "closure", "Parade closes the centre", "A made-up event: central roads are closed for a parade.", 42, 2), event(1, ["9002"], true, "strike", "Metro strike", "A made-up event: no metro all afternoon, and more cars on the road.", 31, 1),
+                   event(2, ["9003"], true, "airport", "One runway closed", "A made-up event: flights land later than planned.", 9, 0), event(3, ["9012"], true, "weather", "Heavy snow", "A made-up event: snow from the afternoon on.", 60, 4), event(4, ["9004"], false, "unrest", "March planned", "A made-up event: a march along the river.", 20, 0)],
+            "posts": [["i": 0, "c": ["9001"], "title": "Parade closes the centre", "said": 0, "text": "Hello team!\n\n*Rome* has a made-up parade this afternoon.\n\nWe have 42 transfers in Rome today between 15:00 and 21:00, 2 still unassigned.\n\nThank you!"] as [String: Any],
+                      ["i": 1, "c": ["9002"], "title": "Metro strike", "said": ms - 9_000_000, "text": "Hello team!\n\n*Lisbon* has a made-up strike.\n\nThank you!"] as [String: Any]]
         ]
     }
 

@@ -39,7 +39,7 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-widgets") { WidgetsPicture() } else if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-find", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-find", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview", "-world", "-worlddots", "-worldplain", "-worldcity"]
                 if args.contains(where: demo.contains) { w.demo() }
                 if args.contains("-quickbar") || args.contains("-hub") || args.contains("-remove") || args.contains("-people") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }

@@ -132,6 +132,22 @@ struct Board {
 
 struct OverviewView: View {
     @Binding var tab: Int
+    @AppStorage("overviewWorld") private var world = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $world) { Text("Cities").tag(false); Text("World").tag(true) }.pickerStyle(.segmented).frame(maxWidth: 420).padding(.horizontal, 12).padding(.top, 8)
+            if world { WorldView() } else { CitiesView(tab: $tab) }
+        }
+        #if DEBUG
+        .onAppear { let args = ProcessInfo.processInfo.arguments; if args.contains("-demo") || args.contains("-overview") { world = false } else if args.contains(where: { $0.hasPrefix("-world") }) { world = true } }
+        #endif
+    }
+}
+
+/// The cities with something open, from the PC
+struct CitiesView: View {
+    @Binding var tab: Int
     @EnvironmentObject private var w: Watcher
     @Environment(\.scenePhase) private var phase
     @State private var tomorrow = false

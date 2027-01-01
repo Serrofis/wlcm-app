@@ -23,6 +23,7 @@ struct Auto: Equatable {
     struct Left: Equatable, Identifiable {
         var id = "", kind = "", label = "", city = "", what = "", why = ""
         var again = false
+        var day = ""
         var key: String { kind + id }
     }
     var on = false, here = false, bad = false, again = false
@@ -82,7 +83,7 @@ struct Plan: Equatable {
         var wa: WhatsApp?
         var skip = "" // its key, while it can still be skipped
     }
-    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false; var end = false; var skip: [String: String] = [:] }
+    struct Stop: Equatable, Identifiable { var id: Int; var at: Date?; var text: String; var about = false; var end = false; var skip: [String: String] = [:]; var kind = ""; var ids: [String] = [] }
     struct Mine: Equatable { var text: String; var done: Bool; var bad: Bool; var note: String; var wa: WhatsApp?; var ids: [String] = []; var skip = "" }
 
     var now: Now?
@@ -110,24 +111,25 @@ struct Plan: Equatable {
             if d.keys.contains("skip"), number(n["sk"]) == 1 { out.skip = text(n["key"]) }
             now = out
         }
-        var all: [(at: Date?, text: String, about: Bool, skip: [String: String])] = []
+        var all: [(at: Date?, text: String, about: Bool, skip: [String: String], kind: String, ids: [String])] = []
         func skip(_ one: [String: Any]) -> [String: String] {
             let id = text(one["sk"])
             return d.keys.contains("skip") && !id.isEmpty ? ["day": text(one["d"]), "kind": text(one["k"]), "id": id] : [:]
         }
+        func about(_ one: [String: Any]) -> [String] { ([one["sk"] ?? ""] + (one["l"] as? [Any] ?? [])).map { text($0) }.filter { !$0.isEmpty } } // its transfers, by number or order
         let after = Int(number(d["after"]) ?? 0)
-        for one in d["next"] as? [[String: Any]] ?? [] { let when = moment(one["at"], skew); all.append((when, text(one["t"]), when != nil, skip(one))) }
-        for one in d["later"] as? [[String: Any]] ?? [] { all.append((moment(one["at"], skew), text(one["t"]), (one["about"] as? NSNumber)?.boolValue ?? false, skip(one))) }
+        for one in d["next"] as? [[String: Any]] ?? [] { let when = moment(one["at"], skew); all.append((when, text(one["t"]), when != nil, skip(one), text(one["k"]), about(one))) }
+        for one in d["later"] as? [[String: Any]] ?? [] { all.append((moment(one["at"], skew), text(one["t"]), (one["about"] as? NSNumber)?.boolValue ?? false, skip(one), text(one["k"]), about(one))) }
         let ends = d["stops"] as? [[String: Any]] ?? []
         for one in ends {
             let word = ends.count > 1 ? (text(one["day"]) == "tomorrow" ? "Tomorrow stops" : "Today stops") : "Stops by itself"
-            all.append((moment(one["at"], skew), word + (after > 0 ? ", \(after) more after it" : ""), false, [:]))
+            all.append((moment(one["at"], skew), word + (after > 0 ? ", \(after) more after it" : ""), false, [:], "", []))
         }
         all.sort { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }
-        steps = all.enumerated().map { Stop(id: $0.offset, at: $0.element.at, text: $0.element.text, about: $0.element.about, skip: $0.element.skip) }
+        steps = all.enumerated().map { Stop(id: $0.offset, at: $0.element.at, text: $0.element.text, about: $0.element.about, skip: $0.element.skip, kind: $0.element.kind, ids: $0.element.ids) }
         if let s = d["skip"] as? [String: Any], !text(s["g"]).isEmpty { skipped = Mine(text: text(s["t"]), done: true, bad: false, note: "", skip: text(s["g"])) }
         for one in d["mine"] as? [[String: Any]] ?? [] {
-            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew), ids: (one["ids"] as? [Any] ?? []).map { text($0) }, skip: text(one["sk"])))
+            mine.append(Mine(text: text(one["t"]), done: text(one["p"]) == "done", bad: (one["bad"] as? NSNumber)?.boolValue ?? false, note: text(one["s"]), wa: WhatsApp(one["wa"], skew: skew), ids: (one["ids"] as? [Any] ?? [one["sk"] ?? ""]).map { text($0) }.filter { !$0.isEmpty }, skip: text(one["sk"])))
         }
     }
 

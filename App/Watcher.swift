@@ -60,6 +60,9 @@ struct Need: Identifiable, Equatable {
     var onShift: Bool { shiftEnd != nil }
     /// Today's automation, while it runs
     var auto: Auto? { autos["today"].flatMap { $0.on ? $0 : nil } }
+    var running: [String] { ["today", "tomorrow"].filter { autos[$0]?.on == true } }
+    /// What the running automations left for you
+    var left: [Auto.Left] { running.flatMap { day in (autos[day]?.needs ?? []).map { var one = $0; one.day = day; return one } } }
     var today: [Row] { rows.filter { $0.day == "today" } }
     func row(_ id: String) -> Row? { rows.first { $0.id == id } }
 

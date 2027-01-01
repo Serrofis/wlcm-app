@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-        part: [find, quickbar] # all: demo rows remove auto transfer watch work quickbar hub overview table shift settings cards people out widgets
+        part: [world worldcity, worlddots worldplain, work auto, overview] # all: world worldcity worlddots worldplain demo rows remove auto transfer watch work quickbar hub overview table shift settings cards people out widgets
     steps:
       - uses: actions/checkout@v4
       - name: Make the project

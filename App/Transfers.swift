@@ -9,7 +9,7 @@ enum Day: String, CaseIterable {
 
 struct MainView: View {
     @EnvironmentObject private var w: Watcher
-    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : ProcessInfo.processInfo.arguments.contains("-find") ? 1 : ProcessInfo.processInfo.arguments.contains("-overview") ? 3 : 0
+    @State private var tab = ProcessInfo.processInfo.arguments.contains("-watch") ? 2 : ProcessInfo.processInfo.arguments.contains("-find") ? 1 : ProcessInfo.processInfo.arguments.contains { $0 == "-overview" || $0.hasPrefix("-world") } ? 3 : 0
     @State private var testing = ProcessInfo.processInfo.arguments.contains("-settings")
 
     /// One sheet at a time: the Quickbar goes over the transfer it came from, and back to it
@@ -192,28 +192,27 @@ struct TransfersView: View {
 
     /// While Today's automation runs: only what it left for you. Otherwise every transfer that waits for a step.
     @ViewBuilder private var needBox: some View {
-        if let auto = w.auto {
-            if !w.needs.isEmpty { waiting(w.needs, also: auto.needs.count) } // about to cancel by itself although the automation is on
-            if !auto.needs.isEmpty {
-                Panel {
-                    if w.needs.isEmpty { needTitle(auto.needs.count) } // one title for both boxes
-                    ForEach(auto.needs, id: \.key) { one in
-                        VStack(alignment: .leading, spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("\(one.city): \(one.what)").font(.system(size: 16, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
-                                Text(one.why).font(.system(size: 13)).foregroundStyle(Color.soft)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { w.open = one.id }
-                            HStack(spacing: 8) {
-                                if one.again { Button("Try again") { left = one }.buttonStyle(Key(fill: .mint2, ink: .black)) }
-                                Button("I did it") { send("did:" + one.kind, one.id, one.city) }.buttonStyle(Key())
-                            }
+        let autos = w.left
+        if !autos.isEmpty {
+            if !w.needs.isEmpty { waiting(w.needs, also: autos.count) }
+            Panel {
+                if w.needs.isEmpty { needTitle(autos.count) } // one title for both boxes
+                ForEach(autos, id: \.key) { one in
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(one.day == "tomorrow" ? "Tomorrow " : "")\(one.city): \(one.what)").font(.system(size: 16, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                            Text(one.why).font(.system(size: 13)).foregroundStyle(Color.soft)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).onTapGesture { w.open = one.id }
+                        HStack(spacing: 8) {
+                            if one.again { Button("Try again") { left = one }.buttonStyle(Key(fill: .mint2, ink: .black)) }
+                            Button("I did it") { send("did:" + one.kind, one.id, one.city) }.buttonStyle(Key())
                         }
                     }
                 }
-                .confirmationDialog(left.map { "Try \($0.what) for \($0.city) again?" } ?? "", isPresented: Binding(get: { left != nil }, set: { if !$0 { left = nil } }), titleVisibility: .visible, presenting: left) { one in
-                    Button("Yes, try again") { send("retry:" + one.kind, one.id, one.city) }
-                }
+            }
+            .confirmationDialog(left.map { "Try \($0.what) for \($0.city) again?" } ?? "", isPresented: Binding(get: { left != nil }, set: { if !$0 { left = nil } }), titleVisibility: .visible, presenting: left) { one in
+                Button("Yes, try again") { send("retry:" + one.kind, one.id, one.city) }
             }
         } else if !w.needs.isEmpty { waiting(w.needs) }
     }
@@ -311,6 +310,8 @@ struct AutomationBar: View {
     @State private var leaving: Plan.Mine? // your own action to skip: it has no Undo, so it asks
 
     private var auto: Auto? { w.autos[day.key] }
+    /// The other day's automation, when it runs: it can be stopped from here too
+    private var other: String? { (day == .today ? ["tomorrow"] : day == .tomorrow ? ["today"] : ["today", "tomorrow"]).first { w.autos[$0]?.on == true } }
     private var waits: Bool { sent.map { Date().timeIntervalSince($0) < 8 } ?? false }
 
     var body: some View {
@@ -328,13 +329,21 @@ struct AutomationBar: View {
                 }
             }
             if runs, busy || auto == nil { run }
+            if let other {
+                HStack(spacing: 8) {
+                    Text("\(Auto.name(other)) is running" + (w.autos[other]?.until.map { ", until " + clock($0) } ?? "")).font(.footnote).foregroundStyle(Color.soft)
+                    Spacer(minLength: 4)
+                    Button(other == "today" ? "Stop Today" : "Stop Tomorrow") { asking = "stop:" + other }.font(.system(size: 13, weight: .bold)).foregroundStyle(Color.mint2).buttonStyle(.plain)
+                        .padding(.horizontal, 12).frame(height: 32).background(Color.mint2.opacity(0.1), in: Capsule()).overlay(Capsule().stroke(Color.mint2.opacity(0.4))).disabled(waits)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .confirmationDialog(title, isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { what in
             if what == "run" {
                 Button("Start once") { go("start", run: true) }
                 Button("Lock, every 5 min") { go("lock", run: true) }
-            } else if what == "endrun" { Button("Yes, stop") { go("stop", run: true) } } else { Button(what == "stop" ? "Yes, stop" : "Start") { go(what) } }
+            } else if what.hasPrefix("stop:") { Button("Yes, stop") { sent = Date(); Task { await w.automation(String(what.dropFirst(5)), "stop") } } } else if what == "endrun" { Button("Yes, stop") { go("stop", run: true) } } else { Button(what == "stop" ? "Yes, stop" : "Start") { go(what) } }
         } message: { what in
             Text(what == "start" ? auto?.what(day.key) ?? "" : what == "run" ? "It works on every city" + (day == .later ? ", BC without the group." : ".") : "It stops after the step it is doing.")
         }
@@ -349,6 +358,8 @@ struct AutomationBar: View {
         switch asking {
         case "start": return "Start \(Auto.name(day.key)) now?"
         case "stop": return "Stop \(Auto.name(day.key))?"
+        case "stop:today": return "Stop Today’s automation?"
+        case "stop:tomorrow": return "Stop Tomorrow’s automation?"
         case "run": return "Start the \(day.rawValue) run now?"
         default: return "Stop the \(day.rawValue) run?"
         }
@@ -399,12 +410,14 @@ struct AutomationBar: View {
                                 HStack(spacing: 9) {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(stop.at.map { (stop.about ? "~" : "") + clock($0) } ?? "Next").font(.system(size: 13, weight: .bold).monospacedDigit())
-                                        Text(stop.text).font(.system(size: 11)).foregroundStyle(stop.text.contains("autocancel") ? Color.amber : .soft)
+                                        Text(stop.text).font(.system(size: 11)).foregroundStyle(stop.tint == nil ? Color.soft : .white.opacity(0.85))
                                     }
+                                    .contentShape(Rectangle()).onTapGesture { if let row = w.rows.first(where: { stop.ids.contains($0.id) || stop.ids.contains($0.label) }) { w.open = row.id } }
                                     if !stop.skip.isEmpty { skip(stop.skip) { w.skip(stop.skip, stop.text) } }
                                 }
-                                .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 7).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 11))
-                                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.09), style: StrokeStyle(lineWidth: 1, dash: stop.text.contains("tops") ? [4, 3] : [])) }
+                                .lineLimit(1).padding(.horizontal, 10).padding(.vertical, 7)
+                                .background { StepBack(tint: stop.tint) }
+                                .overlay { RoundedRectangle(cornerRadius: 11).strokeBorder((stop.tint ?? .white).opacity(stop.tint == nil ? 0.09 : 0.3), style: StrokeStyle(lineWidth: 1, dash: stop.text.contains("tops") ? [4, 3] : [])) }
                                 .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .move(edge: .leading).combined(with: .opacity)))
                             }
                         }
@@ -444,6 +457,36 @@ struct AutomationBar: View {
     }
 }
 
+private extension Plan.Stop {
+    /// The PC's colour for this kind of step
+    var tint: Color? {
+        switch kind {
+        case "final": return Color(hex: 0xA076FF)
+        case "bcg", "city": return Color(hex: 0x428EFF)
+        case "best": return Color(hex: 0xF0B43C)
+        case "acoff": return Color(hex: 0xFF968E)
+        case "acon": return Color(hex: 0x20C46E)
+        case "cancel": return Color(hex: 0xC44840)
+        default: return nil
+        }
+    }
+}
+
+/// Behind one next step: near black with its colour, as on the PC
+private struct StepBack: View {
+    let tint: Color?
+    var body: some View {
+        if let tint {
+            ZStack(alignment: .leading) {
+                Color(hex: 0x0E1315)
+                LinearGradient(colors: [tint.opacity(0.2), tint.opacity(0.06)], startPoint: .leading, endPoint: .trailing)
+                Rectangle().fill(tint.opacity(0.7)).frame(width: 3)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 11))
+        } else { RoundedRectangle(cornerRadius: 11).fill(.white.opacity(0.06)) }
+    }
+}
+
 // MARK: wlcm activity
 
 struct ActivityPanel: View {
@@ -466,7 +509,7 @@ struct ActivityPanel: View {
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Color.panel, in: RoundedRectangle(cornerRadius: 12)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
             } else {
             LazyVStack(alignment: .leading, spacing: 5) {
-                if !w.pc.nowLine.isEmpty, w.auto == nil {
+                if !w.pc.nowLine.isEmpty, w.running.isEmpty {
                     Text("\(Text("Now  ").bold().foregroundStyle(w.pc.nowTone == "off" ? Color.soft : w.pc.nowTone == "warn" ? .amber : .mint2))\(w.pc.nowLine)").font(.system(size: 12.5))
                 }
                 if lines.isEmpty { Text("No activity yet.").font(.system(size: 12.5)).foregroundStyle(Color.soft) }

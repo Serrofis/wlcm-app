@@ -5,7 +5,7 @@ the same button commands. Nothing on the box or in the extension was changed for
 
 - `App`: pairing, the checks during a shift, alerts, the test log. `Transfers.swift` has the screens in the current app's layout,
   `Plan.swift` reads the automations, the activity and the PC's state, `Demo.swift` makes up transfers for the pictures.
-- `People.swift`: Suggested and Companies, and the messages this device sends through WhatsApp. `Overview.swift`: the cities, from the PC's Overview page.
+- `People.swift`: Suggested and Companies, and the messages this device sends through WhatsApp. `Overview.swift`: the cities, from the PC's Overview page. `World/`: the globe in the Overview, with the news and weather of each city; its data comes from the Overview site, over Tailscale only. `land.json` is from Natural Earth (public domain, through world-atlas, ISC), `night.jpg` is NASA's night photo (from three-globe, MIT).
 - `Shared` and `Card`: the shift card on the Lock Screen (Live Activity). `Card/Home.swift`: the widgets. Without app groups they read the box
   by themselves, with the pairing key that is copied in the app's settings and pasted in the widget's.
 - `Alert`: the held-open new transfer alert, where "BC & Group" asks "Sure?" in place.
