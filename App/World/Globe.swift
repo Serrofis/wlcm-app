@@ -208,7 +208,7 @@ fragment float4 ball(Corner in [[stage_in]], constant Camera &u [[buffer(0)]], t
         Task.detached(priority: .userInitiated) {
             var made: MTLTexture?
             if photo {
-                if let url = Bundle.main.url(forResource: "night", withExtension: "jpg") { made = try? MTKTextureLoader(device: device).newTexture(URL: url, options: [.SRGB: false, .origin: MTKTextureLoader.Origin.topLeft]) }
+                if let url = Bundle.main.url(forResource: "night", withExtension: "jpg") { made = try? await MTKTextureLoader(device: device).newTexture(URL: url, options: [.SRGB: false, .origin: MTKTextureLoader.Origin.topLeft]) }
             } else {
                 let shape = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: 4096, height: 2048, mipmapped: false)
                 made = device.makeTexture(descriptor: shape)
