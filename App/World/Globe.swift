@@ -113,12 +113,22 @@ final class GlobeLand {
             c.setFillColor(gray: 1, alpha: 1)
             let k = Double(w) / 3600
             for a in rings where a.count > 5 {
-                c.beginPath()
+                // a ring over the date line goes on past the edge of the map, so it is drawn three times, one map apart
+                var ring: [(x: Double, y: Double)] = []
                 for i in stride(from: 0, to: a.count - 1, by: 2) {
-                    let p = CGPoint(x: (a[i] + 1800) * k, y: (a[i + 1] + 900) * k) // its first row in memory is the north
-                    if i == 0 { c.move(to: p) } else { c.addLine(to: p) }
+                    var x = a[i]
+                    if let last = ring.last { x += ((last.x - x) / 3600).rounded() * 3600 }
+                    ring.append((x, a[i + 1]))
                 }
-                c.fillPath()
+                if let first = ring.first, let last = ring.last, abs(last.x - first.x) > 1800 { ring += [(last.x, -900), (first.x, -900)] } // Antarctica goes all the way round
+                for shift in [-3600.0, 0, 3600] {
+                    c.beginPath()
+                    for (i, one) in ring.enumerated() {
+                        let p = CGPoint(x: (one.x + shift + 1800) * k, y: (one.y + 900) * k) // its first row in memory is the north
+                        if i == 0 { c.move(to: p) } else { c.addLine(to: p) }
+                    }
+                    c.fillPath()
+                }
             }
         }
         return bytes
