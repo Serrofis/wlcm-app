@@ -215,7 +215,7 @@ struct WorldView: View {
             let events = world.events.filter { $0.cities.contains(city.id) }, open = city.open[0] + city.open[1]
             VStack(alignment: .leading, spacing: 5) {
                 HStack {
-                    Text(city.name).font(.system(size: 19, weight: .bold))
+                    Text(city.name).font(.system(size: 19, weight: .bold)).foregroundStyle(.white)
                     Spacer()
                     Button("All alerts") { withAnimation(.snappy) { chosen = nil } }.font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(hex: 0x52C2FF)).buttonStyle(.plain)
                 }
