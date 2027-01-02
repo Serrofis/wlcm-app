@@ -39,7 +39,7 @@ struct RootView: View {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-widgets") { WidgetsPicture() } else if args.contains("-cards") { CardsPicture() } else if args.contains("-pair") { PairView() } else {
             page.onAppear {
-                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-find", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview", "-world", "-worlddots", "-worldplain", "-worldcity"]
+                let demo = ["-demo", "-quickbar", "-auto", "-transfer", "-watch", "-table", "-rows", "-find", "-remove", "-work", "-shift", "-hub", "-settings", "-people", "-out", "-overview", "-off", "-world", "-worlddots", "-worldplain", "-worldcity"]
                 if args.contains(where: demo.contains) { w.demo() }
                 if args.contains("-quickbar") || args.contains("-hub") || args.contains("-remove") || args.contains("-people") { w.target = "106" }
                 if args.contains("-transfer") { w.open = "106" }
@@ -88,43 +88,27 @@ func left(_ end: Date) -> String {
 
 extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
 
+/// Your shift, from your calendar. Nothing to press: it starts and ends by itself.
 struct ShiftPanel: View {
     @EnvironmentObject private var w: Watcher
-    @State private var end = ShiftPanel.soon
-    @State private var stopping = false
-    private static var soon: Date { // 8 hours from now, on a half hour
-        let at = Date().addingTimeInterval(8 * 3600).timeIntervalSinceReferenceDate
-        return Date(timeIntervalSinceReferenceDate: (at / 1800).rounded() * 1800)
-    }
 
     var body: some View {
         Panel {
             StatusLine()
             if let until = w.shiftEnd {
-                HStack {
-                    Text("On shift until \(clock(until))").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.mint2)
-                    Spacer()
-                    Button("End") { stopping = true }.font(.system(size: 14, weight: .bold)).buttonStyle(.plain)
-                        .padding(.horizontal, 16).frame(height: 36).background(Color.edge, in: Capsule())
-                }
+                Text("On shift until \(clock(until))").font(.system(size: 15, weight: .bold)).foregroundStyle(Color.mint2)
                 if Awake.shared.refused { Text("Location is off for wlcm, so iOS stops it when the phone is locked. Set it to “While Using the App” in Settings.").font(.footnote).foregroundStyle(Color.warm) }
+            } else if let next = w.nextShift {
+                Text("Off shift. Next: \(Self.day(next.start)) \(clock(next.start)) to \(clock(next.end))").font(.system(size: 15, weight: .bold))
+                Text(w.ready ? "The alerts and the live card start by themselves then. Do not swipe wlcm away." : "The live card comes by itself then. Press it once, and the alerts start.").font(.footnote).foregroundStyle(Color.soft)
             } else {
-                Text("Off shift").font(.headline)
-                Text("Alerts and the shift card come only while you are on shift. Locking the phone is fine; do not swipe wlcm away.").font(.footnote).foregroundStyle(Color.soft)
-                HStack {
-                    DatePicker("Until", selection: $end, displayedComponents: .hourAndMinute).fixedSize()
-                    Spacer(minLength: 12)
-                    Button("Start shift") {
-                        var at = Calendar.current.dateComponents([.hour, .minute], from: end)
-                        at.second = 0
-                        let next = Calendar.current.nextDate(after: Date(), matching: at, matchingPolicy: .nextTime) ?? end
-                        Task { await w.startShift(until: next) }
-                    }
-                    .buttonStyle(Key(fill: .mint2, ink: .black))
-                }
+                Text("Off shift").font(.system(size: 15, weight: .bold))
+                Text("No next shift is known. The PC reads your shifts from your calendar.").font(.footnote).foregroundStyle(Color.soft)
             }
         }
-        .confirmationDialog("End the shift? Alerts stop.", isPresented: $stopping, titleVisibility: .visible) { Button("End shift", role: .destructive) { Task { await w.endShift() } } }
+    }
+    private static func day(_ at: Date) -> String {
+        Calendar.current.isDateInToday(at) ? "today" : Calendar.current.isDateInTomorrow(at) ? "tomorrow" : at.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).weekday(.abbreviated).day().month(.abbreviated))
     }
 }
 
@@ -338,6 +322,10 @@ struct TestView: View {
                     Button("Test: a new transfer, in 5 seconds") { Task { await Alerts.ask(); Alerts.test(urgent: false) } }
                     Button("Test: an urgent one, in 5 seconds") { Task { await Alerts.ask(); Alerts.test(urgent: true) } }
                     if !allowed { Text("Notifications are off for wlcm in Settings.").foregroundStyle(Color.warm) }
+                }
+                Section("Your shifts") {
+                    Toggle("Start with the app closed", isOn: $w.ready)
+                    Text("Your shifts come from your calendar. On: wlcm stays awake between them and starts by itself, which uses battery. Off: press the live card once when the shift starts.").font(.footnote).foregroundStyle(Color.soft)
                 }
                 Section("Widgets") {
                     Button("Copy the widget key") {

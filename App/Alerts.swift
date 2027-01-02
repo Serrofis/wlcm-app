@@ -117,6 +117,16 @@ import UserNotifications
         if on { post("asleep", "wlcm stopped checking", "No check for 6 minutes, so new transfers do not reach you. Open it to go on.", after: 360) }
     }
 
+    /// Two minutes into a shift: it only shows when the app was not opened by then
+    private static var shiftAt: Date?
+    static func shift(_ start: Date?) {
+        guard start != shiftAt else { return }
+        shiftAt = start
+        center.removePendingNotificationRequests(withIdentifiers: ["shift"])
+        guard let start, start.timeIntervalSinceNow > 0 else { return }
+        post("shift", "Your shift has started", "wlcm does not check yet. Open it once, then the alerts come.", after: start.timeIntervalSinceNow + 120)
+    }
+
     /// Free signing runs out after 7 days: told two days before.
     static var signedUntil: Date? {
         guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"), let data = try? Data(contentsOf: url),

@@ -14,6 +14,7 @@ the same button commands. Nothing on the box or in the extension was changed for
 
 The .ipa is only ad-hoc signed: Sideloadly signs it with the free Apple account (7 days). So no push, no app groups, no
 Time Sensitive or Critical Alerts. The app stays awake in a shift by using the location in the background, and does not read it.
+A shift starts and ends with the calendar, which the PC reads (`status.sh`). iOS opens no app by itself: the next shift's Live Activity is planned ahead, and one press on it starts the checks.
 
 Rules that must stay: BC & Group, BC, Final BC, A/C off and Stop always ask "Sure?" first. Cancel (NAD) is only on a transfer's own page, and asks too.
 One press never sends twice within a minute. Skip is for one step of the automation; your own actions ask first, because they have no Undo. Removing a note works with Apply only, and the question shows the note's text. A request without an answer never says that it failed.

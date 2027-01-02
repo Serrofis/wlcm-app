@@ -54,10 +54,23 @@ struct Need: Identifiable, Equatable {
     private var hubTold = ""
     private var before = UserDefaults.standard.object(forKey: "before") as? Date // the check before this one, also after a restart
     private var card: Activity<ShiftAttributes>?
+    private var planned: Shift?
     private var shown: (state: CardState, at: Date)?
     private var flash: (state: CardState, until: Date)?
 
     var onShift: Bool { shiftEnd != nil }
+    /// Your shifts as the PC reads them from the calendar: this one (or the last) and the next. Kept, so that one also starts without the box.
+    struct Shift: Codable, Equatable { var start: Date, end: Date }
+    @Published private(set) var shifts: [Shift] = (UserDefaults.standard.data(forKey: "shifts")).flatMap { try? JSONDecoder().decode([Shift].self, from: $0) } ?? []
+    var nextShift: Shift? { shifts.first { $0.start > Date() && $0.end != shiftEnd } }
+    /// Awake between the shifts too, so that the next one starts with the app closed. It costs battery.
+    @Published var ready = UserDefaults.standard.bool(forKey: "ready") {
+        didSet {
+            store.set(ready, forKey: "ready")
+            if ready { resume() } else if !onShift { Awake.shared.stop() }
+        }
+    }
+    private var offRead = Date.distantPast
     /// Today's automation, while it runs
     var auto: Auto? { autos["today"].flatMap { $0.on ? $0 : nil } }
     var running: [String] { ["today", "tomorrow"].filter { autos[$0]?.on == true } }
@@ -68,7 +81,40 @@ struct Need: Identifiable, Equatable {
 
     // MARK: the shift
 
-    func startShift(until end: Date) async {
+    /// Starts and ends with the calendar. In front of you it starts up to 15 minutes early, as the PC does.
+    private func followCalendar() async {
+        if let s = pc.shift, !demoing {
+            let whole: (Date) -> Date = { Date(timeIntervalSince1970: ($0.timeIntervalSince1970 / 60).rounded() * 60) } // the clocks' difference moves a little at every check
+            var list: [Shift] = []
+            if let a = s.start, let b = s.end { list.append(Shift(start: whole(a), end: whole(b))) }
+            if s.next.count > 1 { list.append(Shift(start: whole(s.next[0]), end: whole(s.next[1]))) }
+            if !list.isEmpty, list != shifts { shifts = list; store.set(try? JSONEncoder().encode(list), forKey: "shifts") }
+        }
+        let now = Date(), early: TimeInterval = active || onShift ? 900 : 0
+        if let one = shifts.first(where: { now >= $0.start.addingTimeInterval(-early) && now < $0.end }) {
+            if shiftEnd == nil { await startShift(until: one.end) } else if shiftEnd != one.end { shiftEnd = one.end; store.set(one.end, forKey: "shiftEnd") }
+        } else if onShift, pc.shift != nil || shiftEnd! <= now { await endShift() }
+        planNext()
+    }
+
+    /// The next shift's card, which iOS shows by itself at its start, and an alert when the app does not check by then
+    private func planNext() {
+        let next = nextShift
+        Alerts.shift(next?.start)
+        guard active else { return } // iOS takes a new card only from an open app
+        let waiting = Activity<ShiftAttributes>.activities.filter { $0.activityState == .pending }
+        if let next, waiting.count == 1, waiting[0].attributes.started == next.start, waiting[0].content.state.until == next.end { return }
+        for old in waiting { Task { await old.end(nil, dismissalPolicy: .immediate) } }
+        guard let next, planned != next, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        planned = next // asked once: a refusal is not repeated every 5 seconds
+        let state = CardState(mode: .quiet, city: "Your shift has started", line: "Open wlcm once, then the alerts come", until: next.end)
+        do {
+            _ = try Activity.request(attributes: ShiftAttributes(started: next.start), content: ActivityContent(state: state, staleDate: nil), pushType: nil, style: .standard,
+                                     alertConfiguration: AlertConfiguration(title: "Your shift has started", body: "Open wlcm once, then the alerts come.", sound: .default), start: next.start)
+        } catch { journal.add("The next shift's card was not planned: \(error.localizedDescription)") }
+    }
+
+    private func startShift(until end: Date) async {
         shiftEnd = end
         store.set(end, forKey: "shiftEnd")
         store.set(false, forKey: "baseline") // what is on Today now is not new
@@ -86,11 +132,11 @@ struct Need: Identifiable, Equatable {
     func endShift() async {
         shiftEnd = nil
         store.removeObject(forKey: "shiftEnd")
-        Awake.shared.stop()
+        if !ready { Awake.shared.stop() }
         Alerts.watchdog(false)
         journal.ended = Date()
         journal.add("Shift ended")
-        for one in Activity<ShiftAttributes>.activities { await one.end(nil, dismissalPolicy: .immediate) }
+        for one in Activity<ShiftAttributes>.activities where one.activityState != .pending { await one.end(nil, dismissalPolicy: .immediate) }
         card = nil
         shown = nil
     }
@@ -98,7 +144,7 @@ struct Need: Identifiable, Equatable {
     /// The app came to the front, or iOS started it again.
     func resume() {
         guard !demoing else { return }
-        if onShift {
+        if onShift || ready {
             Awake.shared.woke = { [weak self] in Task { @MainActor in self?.run() } }
             Awake.shared.start()
         }
@@ -109,8 +155,8 @@ struct Need: Identifiable, Equatable {
     private func run() {
         guard loop == nil, paired, !demoing else { return }
         loop = Task {
-            while !Task.isCancelled && paired && (active || onShift) {
-                await tick()
+            while !Task.isCancelled && paired && (active || onShift || ready) {
+                if active || onShift || Date().timeIntervalSince(offRead) > 300 { offRead = Date(); await tick() } else { await followCalendar() }
                 try? await Task.sleep(for: .seconds(5))
             }
             loop = nil
@@ -120,12 +166,13 @@ struct Need: Identifiable, Equatable {
     // MARK: one check
 
     private func tick() async {
-        if let end = shiftEnd, end <= Date() { await endShift() }
+        await followCalendar()
         do {
             async let a = Relay.call("/api/state")
             async let b = Relay.call("/api/list")
             let (state, list) = try await (a, b)
             take(state, list)
+            await followCalendar()
             await outRead((state["out"] as? [Any] ?? []).map { text($0) })
             refreshWidgets()
             problem = nil
@@ -325,6 +372,7 @@ struct Need: Identifiable, Equatable {
     private func paint() async {
         guard onShift, lastCheck != nil || flash != nil else { return }
         // iOS ends a card after 8 hours, and lets a new one start only while the app is open
+        for extra in Activity<ShiftAttributes>.activities where card != nil && extra.id != card?.id && [.active, .stale].contains(extra.activityState) { await extra.end(nil, dismissalPolicy: .immediate) } // the planned one came up beside it
         if active, let old = card, Date().timeIntervalSince(old.attributes.started) > 2 * 3600 { await old.end(nil, dismissalPolicy: .immediate); card = nil; shown = nil }
         if card == nil { card = Activity<ShiftAttributes>.activities.first { $0.activityState == .active || $0.activityState == .stale } }
         if let state = card?.activityState, state == .ended || state == .dismissed { card = nil; shown = nil }
@@ -359,6 +407,10 @@ struct Need: Identifiable, Equatable {
         Keychain.token = nil
         paired = false
         rows = []
+        shifts = []
+        store.removeObject(forKey: "shifts")
+        Alerts.shift(nil)
+        for old in Activity<ShiftAttributes>.activities where old.activityState == .pending { Task { await old.end(nil, dismissalPolicy: .immediate) } }
     }
 
     // MARK: a transfer's page
@@ -535,7 +587,7 @@ struct Need: Identifiable, Equatable {
         paired = true
         take(Demo.state(automation: ProcessInfo.processInfo.arguments.contains { $0 == "-auto" || $0 == "-work" }), Demo.list())
         lastCheck = Date()
-        shiftEnd = Date().addingTimeInterval(6 * 3600)
+        if ProcessInfo.processInfo.arguments.contains("-off") { shifts = [Shift(start: Date().addingTimeInterval(15 * 3600), end: Date().addingTimeInterval(23 * 3600))] } else { shiftEnd = Date().addingTimeInterval(6 * 3600) }
         fresh = ["101"]
         if ProcessInfo.processInfo.arguments.contains("-out") { outs = Demo.outs.map { Out($0) }; sending = true }
     }
